@@ -369,10 +369,6 @@ int FameExplorationManager::planTrajToView(const Vector3d& pos, const Vector3d& 
     planner_manager_->planExploreTraj(ed_->path_next_goal_, vel, acc, time_lb);
     ed_->next_goal_ = next_pos;
     // std::cout << "Close goal." << std::endl;
-    if (ed_->plan_num_ < ep_->init_plan_num_) {
-      ed_->plan_num_++;
-      ROS_WARN("init plan.");
-    }
   } else if (len > radius_far) {
     // Next viewpoint is far away, select intermediate goal on geometric path (this also deal with
     // dead end)

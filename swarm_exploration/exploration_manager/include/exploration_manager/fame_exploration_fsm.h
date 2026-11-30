@@ -81,7 +81,6 @@ private:
   fame_runtime::Publisher execution_stop_;
   fame_runtime::Publisher state_pub_;
   std::shared_ptr<LocalTrajData> active_path_;
-  bool has_executed_trajectory_ = false;
   int64_t pending_revision_ = -1;
   bool waiting_for_hold_ = false;
   void executionCallback(const Execution::ConstSharedPtr& msg);

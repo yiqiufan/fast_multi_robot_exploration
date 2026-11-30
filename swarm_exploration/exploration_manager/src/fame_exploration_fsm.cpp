@@ -124,7 +124,13 @@ void FameExplorationFSM::executionCallback(const Execution::ConstSharedPtr& msg)
   if (state_ != PUB_TRAJ || msg->traj_id != pending_revision_ || waiting_for_hold_) return;
   if (msg->status == Execution::ACTIVE) {
     pending_revision_ = -1;
-    has_executed_trajectory_ = true;
+    // A rejected candidate has not moved the vehicle out of its startup view.
+    auto& activated_startup_plans = expl_manager_->ed_->plan_num_;
+    if (activated_startup_plans < expl_manager_->ep_->init_plan_num_) {
+      ++activated_startup_plans;
+      ROS_INFO_STREAM("AS2 activated startup route " << msg->traj_id << ", count "
+                      << activated_startup_plans << "/" << expl_manager_->ep_->init_plan_num_);
+    }
     active_path_ = std::make_shared<LocalTrajData>(planner_manager_->local_data_);
     fd_->static_state_ = false;
     swarm_traj_pub_.publish(fd_->newest_traj_);
@@ -367,7 +373,6 @@ void FameExplorationFSM::FSMCallback(const fame_runtime::TimerEvent& e) {
 
 int FameExplorationFSM::callExplorationPlanner(const fame_runtime::Time& splice) {
 
-  const int startup_plans_before = expl_manager_->ed_->plan_num_;
   int res;
   if (fd_->avoid_collision_ || fd_->go_back_) {  // Only replan trajectory
     res = expl_manager_->planTrajToView(fd_->start_pt_, fd_->start_vel_, fd_->start_acc_,
@@ -391,11 +396,6 @@ int FameExplorationFSM::callExplorationPlanner(const fame_runtime::Time& splice)
     for (double sample=0.; sample<=info->duration_+.019; sample+=.02) {
       const Eigen::Vector3d point=info->position_traj_.evaluateDeBoorT(std::min(sample,info->duration_));
       if (!expl_manager_->sdf_map_->isInMap(point) || expl_manager_->sdf_map_->getInflateOccupancy(point)==1) {
-        if (!has_executed_trajectory_ && expl_manager_->ed_->plan_num_ > startup_plans_before) {
-          // This proposal failed our pre-publication guard. Preserve native startup search for its replacement.
-          expl_manager_->ed_->plan_num_ = startup_plans_before;
-          ROS_INFO("Restored startup planning count %d after rejected revision %d", startup_plans_before, info->traj_id_);
-        }
         ROS_WARN("Known occupied space intersects local plan %d", info->traj_id_);
         return FAIL;
       }
