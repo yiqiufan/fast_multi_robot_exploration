@@ -1,7 +1,7 @@
 #ifndef _UNIFORM_GRID_H_
 #define _UNIFORM_GRID_H_
 
-#include <ros/ros.h>
+#include <fame_runtime/node.hpp>
 #include <Eigen/Eigen>
 #include <memory>
 #include <vector>
@@ -56,7 +56,7 @@ public:
 class UniformGrid {
 
 public:
-  UniformGrid(const shared_ptr<EDTEnvironment>& edt, ros::NodeHandle& nh, const int& level);
+  UniformGrid(const shared_ptr<EDTEnvironment>& edt, fame_runtime::NodeContext& nh, const int& level);
   ~UniformGrid();
 
   void initGridData();

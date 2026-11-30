@@ -7,7 +7,7 @@
 
 namespace fast_planner {
 
-HGrid::HGrid(const shared_ptr<EDTEnvironment>& edt, ros::NodeHandle& nh) {
+HGrid::HGrid(const shared_ptr<EDTEnvironment>& edt, fame_runtime::NodeContext& nh) {
 
   this->edt_ = edt;
   nh.param("partitioning/consistent_cost", consistent_cost_, 3.5);
@@ -32,8 +32,8 @@ HGrid::HGrid(const shared_ptr<EDTEnvironment>& edt, ros::NodeHandle& nh) {
   // Wait for swarm basecoor transform and initialize grid
   // while (!updateBaseCoor()) {
   //   ROS_WARN("Wait for basecoor.");
-  //   ros::Duration(0.5).sleep();
-  //   ros::spinOnce();
+  //   std::this_thread::sleep_for(std::chrono::duration<double>(0.5));
+  //   fame_runtime::spinOnce();
   // }
   grid1_->initGridData();
   grid2_->initGridData();

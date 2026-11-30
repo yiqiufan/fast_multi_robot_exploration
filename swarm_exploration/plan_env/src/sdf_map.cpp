@@ -10,7 +10,7 @@ SDFMap::SDFMap() {
 SDFMap::~SDFMap() {
 }
 
-void SDFMap::initMap(ros::NodeHandle& nh) {
+void SDFMap::initMap(fame_runtime::NodeContext& nh) {
   mp_.reset(new MapParam);
   md_.reset(new MapData);
   mr_.reset(new MapROS);

@@ -115,7 +115,7 @@
 // On linux, backward can extract detailed information about a stack trace
 // using one of the following libraries:
 //
-#define BACKWARD_HAS_DW 1
+#define BACKWARD_HAS_DW 0
 //  - libdw gives you the most juicy details out of your stack traces:
 //    - object filename
 //    - function name
@@ -150,7 +150,7 @@
 //    - apt-get install libdwarf-dev
 //    - g++/clang++ -ldwarf ...
 //
-// #define BACKWARD_HAS_BACKTRACE_SYMBOL 1
+#define BACKWARD_HAS_BACKTRACE_SYMBOL 1
 //  - backtrace provides minimal details for a stack trace:
 //    - object filename
 //    - function name
@@ -274,7 +274,7 @@
 // On Darwin, backward can extract detailed information about a stack trace
 // using one of the following libraries:
 //
-// #define BACKWARD_HAS_BACKTRACE_SYMBOL 1
+#define BACKWARD_HAS_BACKTRACE_SYMBOL 1
 //  - backtrace provides minimal details for a stack trace:
 //    - object filename
 //    - function name

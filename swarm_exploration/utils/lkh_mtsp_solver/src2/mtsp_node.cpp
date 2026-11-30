@@ -1,9 +1,9 @@
-#include <ros/ros.h>
-#include <std_msgs/Empty.h>
+#include <fame_runtime/node.hpp>
+#include <std_msgs/msg/empty.hpp>
 #include <string>
 
 #include <lkh_mtsp_solver/lkh3_interface.h>
-#include <lkh_mtsp_solver/SolveMTSP.h>
+#include <fame_interfaces/srv/solve_mtsp.hpp>
 
 using std::string;
 
@@ -13,7 +13,7 @@ std::string mtsp_dir3_;
 int drone_id_, problem_id_;
 
 bool mtspCallback(
-    lkh_mtsp_solver::SolveMTSP::Request& req, lkh_mtsp_solver::SolveMTSP::Response& res) {
+    fame_interfaces::srv::SolveMTSP::Request& req, fame_interfaces::srv::SolveMTSP::Response& res) {
 
   if (req.prob == 1)
     solveMTSPWithLKH3(mtsp_dir1_.c_str());
@@ -30,8 +30,8 @@ bool mtspCallback(
 }
 
 int main(int argc, char** argv) {
-  ros::init(argc, argv, "mtsp_node");
-  ros::NodeHandle nh("~");
+  fame_runtime::init(argc, argv, "mtsp_node");
+  fame_runtime::NodeContext nh("~");
 
   // Read mtsp file dir
   std::string mtsp_dir;
@@ -49,10 +49,10 @@ int main(int argc, char** argv) {
   } else if (problem_id_ == 2) {  // ACVRP
     service_name = "/solve_acvrp_" + std::to_string(drone_id_);
   }
-  ros::ServiceServer mtsp_server = nh.advertiseService(service_name, mtspCallback);
+  fame_runtime::ServiceServer mtsp_server = fame_runtime::node->create_service<fame_interfaces::srv::SolveMTSP>(service_name, [](std::shared_ptr<fame_interfaces::srv::SolveMTSP::Request> req, std::shared_ptr<fame_interfaces::srv::SolveMTSP::Response> res) { mtspCallback(*req,*res); });
 
   ROS_WARN("MTSP server %d is ready.", drone_id_);
-  ros::spin();
+  fame_runtime::spin();
 
   return 1;
 }

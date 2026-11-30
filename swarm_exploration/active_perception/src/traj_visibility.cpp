@@ -6,7 +6,7 @@ namespace fast_planner {
 VisibilityUtil::VisibilityUtil() {
 }
 
-VisibilityUtil::VisibilityUtil(const ros::NodeHandle& nh) {
+VisibilityUtil::VisibilityUtil(const fame_runtime::NodeContext& nh) {
   // set parameters
   nh.param("visibility/visib_min", min_visib_, -1.0);
   nh.param("visibility/max_safe_dist", max_safe_dist_, -1.0);

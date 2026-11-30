@@ -13,7 +13,7 @@ Astar::~Astar() {
   for (int i = 0; i < allocate_num_; i++) delete path_node_pool_[i];
 }
 
-void Astar::init(ros::NodeHandle& nh, const EDTEnvironment::Ptr& env) {
+void Astar::init(fame_runtime::NodeContext& nh, const EDTEnvironment::Ptr& env) {
   nh.param("astar/resolution_astar", resolution_, -1.0);
   nh.param("astar/lambda_heu", lambda_heu_, -1.0);
   nh.param("astar/max_search_time", max_search_time_, -1.0);
@@ -58,7 +58,7 @@ int Astar::search(const Eigen::Vector3d& start_pt, const Eigen::Vector3d& end_pt
   open_set_map_.insert(make_pair(cur_node->index, cur_node));
   use_node_num_ += 1;
 
-  const auto t1 = ros::Time::now();
+  const auto t1 = fame_runtime::now();
 
   /* ---------- search loop ---------- */
   while (!open_set_.empty()) {
@@ -72,7 +72,7 @@ int Astar::search(const Eigen::Vector3d& start_pt, const Eigen::Vector3d& end_pt
     }
 
     // Early termination if time up
-    if ((ros::Time::now() - t1).toSec() > max_search_time_) {
+    if ((fame_runtime::now() - t1).seconds() > max_search_time_) {
       // std::cout << "early";
       early_terminate_cost_ = cur_node->g_score + getDiagHeu(cur_node->position, end_pt);
       return NO_PATH;

@@ -2,10 +2,10 @@
 #define _MULTI_MAP_MANAGER_H
 
 #include <pcl_conversions/pcl_conversions.h>
-#include <ros/ros.h>
+#include <fame_runtime/node.hpp>
 
-#include <plan_env_msgs/ChunkStamps.h>
-#include <plan_env_msgs/ChunkData.h>
+#include <fame_interfaces/msg/chunk_stamps.hpp>
+#include <fame_interfaces/msg/chunk_data.hpp>
 
 #include <memory>
 #include <random>
@@ -92,11 +92,11 @@ private:
   void insertChunkToMap(const MapChunk& chunk, const int& chunk_drone_id);
   void adrToIndex(const uint32_t& adr, Eigen::Vector3i& idx);
 
-  void stampTimerCallback(const ros::TimerEvent& e);
-  void chunkTimerCallback(const ros::TimerEvent& e);
-  void loggingTimerCallback(const ros::TimerEvent& e);
-  void stampMsgCallback(const plan_env_msgs::ChunkStampsConstPtr& msg);
-  void chunkCallback(const plan_env_msgs::ChunkDataConstPtr& msg);
+  void stampTimerCallback(const fame_runtime::TimerEvent& e);
+  void chunkTimerCallback(const fame_runtime::TimerEvent& e);
+  void loggingTimerCallback(const fame_runtime::TimerEvent& e);
+  void stampMsgCallback(const fame_interfaces::msg::ChunkStamps::ConstSharedPtr& msg);
+  void chunkCallback(const fame_interfaces::msg::ChunkData::ConstSharedPtr& msg);
 
   // Operations on the chunk idx list
   void findMissedChunkIds(
@@ -112,14 +112,14 @@ private:
   int chunk_size_;
 
   SDFMap* map_;
-  ros::NodeHandle node_;
-  ros::Publisher stamp_pub_, chunk_pub_, marker_pub_;
-  ros::Subscriber stamp_sub_, chunk_sub_;
-  ros::Timer stamp_timer_, chunk_timer_, logging_timer_;
+  fame_runtime::NodeContext node_;
+  fame_runtime::Publisher stamp_pub_, chunk_pub_, marker_pub_;
+  fame_runtime::Subscriber stamp_sub_, chunk_sub_;
+  fame_runtime::Timer stamp_timer_, chunk_timer_, logging_timer_;
 
   vector<ChunksData> multi_map_chunks_;                    // Main map data
   vector<uint32_t> adr_buffer_;                            // Buffer for chunks of this map
-  vector<vector<plan_env_msgs::ChunkData>> chunk_buffer_;  // Buffer for chunks of external map
+  vector<vector<fame_interfaces::msg::ChunkData>> chunk_buffer_;  // Buffer for chunks of external map
   vector<unordered_map<int, char>> buffer_map_;  // Hash map to avoid repeated insertion of chunk
                                                  // msg
   vector<double> last_chunk_stamp_time_;

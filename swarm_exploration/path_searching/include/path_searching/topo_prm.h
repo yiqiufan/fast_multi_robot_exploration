@@ -165,7 +165,7 @@ public:
   TopologyPRM(/* args */);
   ~TopologyPRM();
 
-  void init(ros::NodeHandle& nh);
+  void init(fame_runtime::NodeContext& nh);
 
   void setEnvironment(const EDTEnvironment::Ptr& env);
 

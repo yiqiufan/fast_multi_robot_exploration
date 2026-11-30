@@ -4,8 +4,8 @@
 #include <Eigen/Eigen>
 #include <iostream>
 #include <map>
-#include <ros/console.h>
-#include <ros/ros.h>
+#include <fame_runtime/node.hpp>
+#include <fame_runtime/node.hpp>
 #include <string>
 #include <unordered_map>
 // #include "grad_spline/sdf_map.h"
@@ -124,7 +124,7 @@ public:
   enum { REACH_END = 1, NO_PATH = 2 };
 
   /* main API */
-  void setParam(ros::NodeHandle& nh);
+  void setParam(fame_runtime::NodeContext& nh);
   void init();
   void reset();
   int search(Eigen::Vector3d start_pt, Eigen::Vector3d end_pt, bool optimistic = true,

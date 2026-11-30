@@ -24,7 +24,7 @@ const int BsplineOptimizer::NORMAL_PHASE =
     BsplineOptimizer::SMOOTHNESS | BsplineOptimizer::DISTANCE | BsplineOptimizer::FEASIBILITY |
     BsplineOptimizer::START | BsplineOptimizer::END;
 
-void BsplineOptimizer::setParam(ros::NodeHandle& nh) {
+void BsplineOptimizer::setParam(fame_runtime::NodeContext& nh) {
   nh.param("optimization/ld_smooth", ld_smooth_, -1.0);
   nh.param("optimization/ld_dist", ld_dist_, -1.0);
   nh.param("optimization/ld_feasi", ld_feasi_, -1.0);
@@ -163,7 +163,7 @@ void BsplineOptimizer::optimize(Eigen::MatrixXd& points, double& dt, const int& 
   g_swarm_.resize(point_num_);
 
   comb_time = 0.0;
-  plan_start_time_ = ros::Time::now().toSec();
+  plan_start_time_ = fame_runtime::now().seconds();
 
   optimize();
 
@@ -218,7 +218,7 @@ void BsplineOptimizer::optimize() {
     opt.set_upper_bounds(ub);
   }
 
-  auto t1 = ros::Time::now();
+  auto t1 = fame_runtime::now();
   try {
     double final_cost;
     nlopt::result result = opt.optimize(q, final_cost);
@@ -578,7 +578,7 @@ void BsplineOptimizer::combineCost(
     // }
   }
 
-  ros::Time t1 = ros::Time::now();
+  fame_runtime::Time t1 = fame_runtime::now();
 
   for (int i = 0; i < point_num_; ++i) {
     for (int j = 0; j < dim_; ++j) g_q_[i][j] = x[dim_ * i + j];
@@ -664,7 +664,7 @@ void BsplineOptimizer::combineCost(
       for (int j = 0; j < dim_; j++) grad[dim_ * i + j] += ld_swarm_ * g_swarm_[i](j);
   }
 
-  comb_time += (ros::Time::now() - t1).toSec();
+  comb_time += (fame_runtime::now() - t1).seconds();
 
   // // Join thread and retrive cost/gradient
   // for (int i = 0; i < cost_thread.size(); ++i)
@@ -727,8 +727,8 @@ double BsplineOptimizer::costFunction(
   return cost;
 
   // /* evaluation */
-  // ros::Time te1 = ros::Time::now();
-  // double time_now = (te1 - opt->time_start_).toSec();
+  // fame_runtime::Time te1 = fame_runtime::now();
+  // double time_now = (te1 - opt->time_start_).seconds();
   // opt->vec_time_.push_back(time_now);
   // if (opt->vec_cost_.size() == 0)
   // {

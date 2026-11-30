@@ -1,8 +1,8 @@
 #ifndef ROLE_ASSIGNER_H
 #define ROLE_ASSIGNER_H
 
-#include <ros/ros.h>
-#include <nav_msgs/Odometry.h>
+#include <fame_runtime/node.hpp>
+#include <nav_msgs/msg/odometry.hpp>
 #include <active_perception/frontier_finder.h>
 #include <exploration_manager/expl_data.h>
 
@@ -31,8 +31,14 @@ static string roleToString(ROLE role) {
 
 class RoleAssigner {
 public:
-  RoleAssigner(const ros::NodeHandle& nh);
+  RoleAssigner(const fame_runtime::NodeContext& nh);
   ~RoleAssigner();
+  RoleAssigner fixedExplorerForReplay() const {
+    RoleAssigner copy(*this);
+    copy.fixed_ = true;
+    copy.fix_role_ = EXPLORER;
+    return copy;
+  }
 
   ROLE assignRoleCloseByFrontiers(
       const Eigen::Vector3d& position, const list<Frontier>& frontiers) const;

@@ -6,7 +6,7 @@ namespace fast_planner {
 
 int ObjHistory::queue_size_;
 int ObjHistory::skip_num_;
-ros::Time ObjHistory::global_start_time_;
+fame_runtime::Time ObjHistory::global_start_time_;
 
 void ObjHistory::init(int id) {
   clear();
@@ -14,13 +14,13 @@ void ObjHistory::init(int id) {
   obj_idx_ = id;
 }
 
-void ObjHistory::poseCallback(const geometry_msgs::PoseStampedConstPtr& msg) {
+void ObjHistory::poseCallback(const geometry_msgs::msg::PoseStamped::ConstSharedPtr& msg) {
   ++skip_;
   if (skip_ < ObjHistory::skip_num_) return;
 
   Eigen::Vector4d pos_t;
   pos_t(0) = msg->pose.position.x, pos_t(1) = msg->pose.position.y, pos_t(2) = msg->pose.position.z;
-  pos_t(3) = (ros::Time::now() - ObjHistory::global_start_time_).toSec();
+  pos_t(3) = (fame_runtime::now() - ObjHistory::global_start_time_).seconds();
 
   history_.push_back(pos_t);
   // cout << "idx: " << obj_idx_ << "pos_t: " << pos_t.transpose() << endl;
@@ -36,7 +36,7 @@ void ObjHistory::poseCallback(const geometry_msgs::PoseStampedConstPtr& msg) {
 ObjPredictor::ObjPredictor(/* args */) {
 }
 
-ObjPredictor::ObjPredictor(ros::NodeHandle& node) {
+ObjPredictor::ObjPredictor(fame_runtime::NodeContext& node) {
   this->node_handle_ = node;
 }
 
@@ -64,18 +64,18 @@ void ObjPredictor::init() {
     obj_his->init(i);
     obj_histories_.push_back(obj_his);
 
-    ros::Subscriber pose_sub = node_handle_.subscribe<geometry_msgs::PoseStamped>(
+    fame_runtime::Subscriber pose_sub = node_handle_.subscribe<geometry_msgs::msg::PoseStamped>(
         "/dynamic/pose_" + std::to_string(i), 10, &ObjHistory::poseCallback, obj_his.get());
 
     pose_subs_.push_back(pose_sub);
   }
 
-  marker_sub_ = node_handle_.subscribe<visualization_msgs::Marker>(
+  marker_sub_ = node_handle_.subscribe<visualization_msgs::msg::Marker>(
       "/dynamic/obj", 10, &ObjPredictor::markerCallback, this);
 
   /* update prediction */
   predict_timer_ = node_handle_.createTimer(
-      ros::Duration(1 / predict_rate_), &ObjPredictor::predictCallback, this);
+      rclcpp::Duration::from_seconds(1 / predict_rate_), &ObjPredictor::predictCallback, this);
 }
 
 ObjPrediction ObjPredictor::getPredictionTraj() {
@@ -144,12 +144,12 @@ void ObjPredictor::predictPolyFit() {
   }
 }
 
-void ObjPredictor::predictCallback(const ros::TimerEvent& e) {
+void ObjPredictor::predictCallback(const fame_runtime::TimerEvent& e) {
   // predictPolyFit();
   predictConstVel();
 }
 
-void ObjPredictor::markerCallback(const visualization_msgs::MarkerConstPtr& msg) {
+void ObjPredictor::markerCallback(const visualization_msgs::msg::Marker::ConstSharedPtr& msg) {
   int idx = msg->id;
   (*obj_scale_)[idx](0) = msg->scale.x;
   (*obj_scale_)[idx](1) = msg->scale.y;
@@ -163,7 +163,7 @@ void ObjPredictor::markerCallback(const visualization_msgs::MarkerConstPtr& msg)
   }
 
   if (finish_num == obj_num_) {
-    marker_sub_.shutdown();
+    marker_sub_.reset();
   }
 }
 

@@ -262,7 +262,7 @@ int KinodynamicAstar::search(Eigen::Vector3d start_pt, Eigen::Vector3d start_v,
   return NO_PATH;
 }
 
-void KinodynamicAstar::setParam(ros::NodeHandle& nh) {
+void KinodynamicAstar::setParam(fame_runtime::NodeContext& nh) {
   nh.param("search/max_tau", max_tau_, -1.0);
   nh.param("search/init_max_tau", init_max_tau_, -1.0);
   nh.param("search/max_vel", max_vel_, -1.0);

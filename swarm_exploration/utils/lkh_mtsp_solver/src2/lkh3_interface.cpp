@@ -1,3 +1,8 @@
+extern "C" {
+#include "LKH.h"
+#include "Genetic.h"
+#include "BIT.h"
+}
 #include <lkh_mtsp_solver/lkh3_interface.h>
 
 /*

@@ -1,7 +1,7 @@
 #ifndef _EXPLORATION_MANAGER_H_
 #define _EXPLORATION_MANAGER_H_
 
-#include <ros/ros.h>
+#include <fame_runtime/node.hpp>
 #include <Eigen/Eigen>
 #include <memory>
 #include <vector>
@@ -30,7 +30,7 @@ public:
   FastExplorationManager();
   ~FastExplorationManager();
 
-  void initialize(ros::NodeHandle& nh);
+  void initialize(fame_runtime::NodeContext& nh);
 
   int planExploreMotion(
       const Vector3d& pos, const Vector3d& vel, const Vector3d& acc, const Vector3d& yaw);
@@ -67,7 +67,7 @@ public:
 
 private:
   shared_ptr<EDTEnvironment> edt_environment_;
-  ros::ServiceClient tsp_client_, acvrp_client_;
+  fame_runtime::ServiceClient<fame_interfaces::srv::SolveMTSP> tsp_client_, acvrp_client_;
 
   // Find optimal tour for coarse viewpoints of all frontiers
   void findGlobalTour(const Vector3d& cur_pos, const Vector3d& cur_vel, const Vector3d cur_yaw,

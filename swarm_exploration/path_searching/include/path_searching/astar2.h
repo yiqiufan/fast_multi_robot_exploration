@@ -4,8 +4,8 @@
 #include <Eigen/Eigen>
 #include <iostream>
 #include <map>
-#include <ros/console.h>
-#include <ros/ros.h>
+#include <fame_runtime/node.hpp>
+#include <fame_runtime/node.hpp>
 #include <string>
 #include <unordered_map>
 #include "plan_env/edt_environment.h"
@@ -41,7 +41,7 @@ public:
   ~Astar();
   enum { REACH_END = 1, NO_PATH = 2 };
 
-  void init(ros::NodeHandle& nh, const EDTEnvironment::Ptr& env);
+  void init(fame_runtime::NodeContext& nh, const EDTEnvironment::Ptr& env);
   void reset();
   int search(
       const Eigen::Vector3d& start_pt, const Eigen::Vector3d& end_pt, bool optimistic = true);

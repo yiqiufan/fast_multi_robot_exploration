@@ -1,3 +1,4 @@
+#include <fame_runtime/peer_freshness.hpp>
 // #include <fstream>
 #include <exploration_manager/fame_exploration_manager.h>
 #include <thread>
@@ -13,14 +14,14 @@
 #include <plan_env/sdf_map.h>
 #include <plan_env/edt_environment.h>
 #include <plan_manage/planner_manager.h>
-#include <lkh_tsp_solver/SolveTSP.h>
-#include <lkh_mtsp_solver/SolveMTSP.h>
+#include <fame_interfaces/srv/solve_mtsp.hpp>
+#include <fame_interfaces/srv/solve_mtsp.hpp>
 
 #include <exploration_manager/expl_data.h>
 
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
-#include <visualization_msgs/Marker.h>
+#include <visualization_msgs/msg/marker.hpp>
 
 using namespace Eigen;
 
@@ -36,7 +37,7 @@ FameExplorationManager::~FameExplorationManager() {
   ViewNode::map_.reset();
 }
 
-void FameExplorationManager::initialize(ros::NodeHandle& nh) {
+void FameExplorationManager::initialize(fame_runtime::NodeContext& nh) {
   planner_manager_.reset(new FastPlannerManager);
   planner_manager_->initPlanModules(nh);
 
@@ -104,6 +105,12 @@ void FameExplorationManager::initialize(ros::NodeHandle& nh) {
   ed_->pair_opt_stamps_.resize(ep_->drone_num_);
   ed_->pair_opt_res_stamps_.resize(ep_->drone_num_);
   for (int i = 0; i < ep_->drone_num_; ++i) {
+    auto& member = ed_->swarm_state_[i];
+    member.role_ = ROLE::UNKNOWN;
+    member.pos_.setZero();
+    member.vel_.setZero();
+    member.goal_pos_.setZero();
+    member.yaw_ = member.recent_attempt_time_ = member.recent_interact_time_ = 0.0;
     ed_->swarm_state_[i].stamp_ = 0.0;
     ed_->pair_opt_stamps_[i] = 0.0;
     ed_->pair_opt_res_stamps_[i] = 0.0;
@@ -125,14 +132,22 @@ void FameExplorationManager::initialize(ros::NodeHandle& nh) {
   sdf_map_->getRegion(origin, size);
   ViewNode::caster_.reset(new RayCaster);
   ViewNode::caster_->setParams(resolution_, origin);
+  audit_astar_.reset(new Astar);
+  audit_astar_->init(nh, edt_environment_);
+  audit_caster_.reset(new RayCaster);
+  audit_caster_->setParams(resolution_, origin);
+  std::string audit_dir;
+  nh.param("multi_map_manager/log_folder", audit_dir, std::string("/tmp"));
+  decision_log_.open(audit_dir + "/native-decisions.tsv");
+  decision_log_.precision(17);
 
   planner_manager_->path_finder_->lambda_heu_ = 1.0;
   // planner_manager_->path_finder_->max_search_time_ = 0.05;
   planner_manager_->path_finder_->max_search_time_ = 1.0;
 
   tsp_client_ =
-      nh.serviceClient<lkh_mtsp_solver::SolveMTSP>("/solve_tsp_" + to_string(ep_->drone_id_), true);
-  acvrp_client_ = nh.serviceClient<lkh_mtsp_solver::SolveMTSP>(
+      nh.serviceClient<fame_interfaces::srv::SolveMTSP>("/solve_tsp_" + to_string(ep_->drone_id_), true);
+  acvrp_client_ = nh.serviceClient<fame_interfaces::srv::SolveMTSP>(
       "/solve_acvrp_" + to_string(ep_->drone_id_), true);
 
   // Swarm
@@ -146,6 +161,9 @@ void FameExplorationManager::initialize(ros::NodeHandle& nh) {
   ed_->pair_opt_stamp_ = 0.0;
   ed_->wait_response_ = false;
   ed_->plan_num_ = 0;
+  ed_->num_attempts_=0;
+  ed_->next_pos_.setZero();
+  ed_->next_yaw_=0.;
 
   // Analysis
   // ofstream fout;
@@ -155,17 +173,26 @@ void FameExplorationManager::initialize(ros::NodeHandle& nh) {
 
 int FameExplorationManager::planExploreMotion(
     const Vector3d& pos, const Vector3d& vel, const Vector3d& acc, const Vector3d& yaw) {
-  ros::Time t1 = ros::Time::now();
+  fame_runtime::Time t1 = fame_runtime::now();
   auto t2 = t1;
 
   std::cout << "start pos: " << pos.transpose() << ", vel: " << vel.transpose()
             << ", acc: " << acc.transpose() << std::endl;
 
-  Vector3d next_pos;
-  double next_yaw;
+  Vector3d next_pos = Vector3d::Zero();
+  double next_yaw=0.;
+  selected_label_=LABEL::UNLABELED;
+  selected_branch_="unselected";
 
   auto start_time = chrono::high_resolution_clock::now();
 
+  const double now = fame_runtime::now().seconds();
+  for (size_t i = 0; i < ed_->swarm_state_.size(); ++i) {
+    auto& peer = ed_->swarm_state_[i];
+    if (i + 1 != static_cast<size_t>(ep_->drone_id_) &&
+        !fame_runtime::fresh_peer_role(peer.stamp_, now))
+      peer.role_ = ROLE::UNKNOWN;
+  }
   const ROLE updated_role = role_assigner_->assignRole(
       pos, ep_->drone_id_, ed_->swarm_state_, frontier_finder_->getFrontiers());
   updateRoleAndVelocities(updated_role);
@@ -186,9 +213,11 @@ int FameExplorationManager::planExploreMotion(
   // when the goal is farther away)
   if (!success) {
     // ROS_ERROR("Falling back to closest greedy frontier");
+    selected_branch_="fallback"; selected_label_=LABEL::UNLABELED;
     success = closestGreedyFrontier(pos, yaw, next_pos, next_yaw);
   }
 
+  recordDecision(pos,vel,yaw,success,next_pos,next_yaw);
   // Update goal
   if (success) {
     std::cout << "Next view: " << next_pos.transpose() << ", " << next_yaw << std::endl;
@@ -203,6 +232,7 @@ int FameExplorationManager::planExploreMotion(
 
     const size_t kMaxAttempts = 10;
     if (ed_->num_attempts_ > kMaxAttempts) {
+      decision_log_ << "override " << decision_stamp_ << " repeated_goal" << std::endl;
       bool force_different = true;
       closestGreedyFrontier(pos, yaw, next_pos, next_yaw, force_different);
     }
@@ -220,11 +250,72 @@ int FameExplorationManager::planExploreMotion(
     return FAIL;
   }
 
-  double total = (ros::Time::now() - t2).toSec();
+  double total = (fame_runtime::now() - t2).seconds();
   ROS_INFO("Total time: %lf", total);
   ROS_ERROR_COND(total > 0.1, "Total time too long!!!");
 
   return SUCCEED;
+}
+
+void FameExplorationManager::recordDecision(const Vector3d& pos, const Vector3d& vel,
+    const Vector3d& yaw, bool success, const Vector3d& goal, double goal_yaw) {
+  const auto stamp = decision_stamp_ = fame_runtime::now().nanoseconds();
+  const auto frontiers = frontier_finder_->getFrontiers();
+  const auto live_role = role_;
+  const auto live_branch = selected_branch_;
+  const auto live_label = selected_label_;
+  auto &log = decision_log_;
+  log << "decision " << stamp << " " << ep_->drone_id_ << " " << live_role << " " << live_branch
+      << " " << live_label << " " << success << " " << goal.transpose() << " " << goal_yaw
+      << " " << pos.transpose() << " " << vel.transpose() << " " << yaw.transpose()
+      << " " << ed_->next_pos_.transpose() << " " << ed_->num_attempts_ << "\n";
+  for (size_t i=0;i<ed_->swarm_state_.size();++i) {
+    const auto &p=ed_->swarm_state_[i];
+    log << "member " << stamp << " " << i+1 << " " << p.stamp_ << " " << p.role_
+        << " " << p.pos_.transpose() << " " << p.goal_pos_.transpose() << "\n";
+  }
+  int trails=0;
+  for(const auto &f:frontiers) {
+    log << "frontier " << stamp << " " << f.id_ << " " << f.label_ << " " << f.average_.transpose();
+    if(!f.viewpoints_.empty())log << " " << f.viewpoints_.front().pos_.transpose() << " " << f.viewpoints_.front().yaw_;
+    log << "\n";
+    if(f.label_==LABEL::TRAIL && (f.average_-pos).norm()<=collector_params_->ftr_max_distance)++trails;
+  }
+  if(!success || trails!=1) { log.flush();return; }
+  auto peers=ed_->swarm_state_;
+  auto selector=*role_assigner_;
+  if(ep_->drone_id_==2 && peers.size()>1 && peers[0].role_==ROLE::GARBAGE_COLLECTOR &&
+     peers[0].stamp_>0 && (peers[0].pos_-pos).norm()<=collector_params_->ftr_max_distance) {
+    peers[0].role_=ROLE::UNKNOWN;
+  } else if(ep_->drone_id_==1 && live_role==ROLE::GARBAGE_COLLECTOR) {
+    selector=role_assigner_->fixedExplorerForReplay();
+  } else { log.flush();return; }
+  const auto alternate=selector.assignRole(pos,ep_->drone_id_,peers,frontiers);
+  if(alternate==live_role){log.flush();return;}
+  // Work on the same map in this single-threaded callback with separate path-search scratch.
+  // Goal selection reads these speed bounds. The kinetic planner and the active spline are untouched.
+  std::swap(ViewNode::astar_,audit_astar_);std::swap(ViewNode::caster_,audit_caster_);
+  const double vm=ViewNode::vm_,am=ViewNode::am_;
+  auto tour=ed_->trails_tour_;
+  role_=alternate;
+  const double factor=(alternate==ROLE::EXPLORER)?1./collector_params_->velocity_factor:collector_params_->velocity_factor;
+  ViewNode::vm_=vm*factor;ViewNode::am_=am*factor;
+  selected_label_=LABEL::UNLABELED;selected_branch_="unselected";
+  Vector3d alternative=Vector3d::Zero();double alternative_yaw=0.;
+  bool found=alternate==ROLE::EXPLORER ? explorerPlan(pos,vel,yaw,alternative,alternative_yaw)
+                                      : collectorPlan(pos,vel,yaw,alternative,alternative_yaw);
+  int reachable_trails=0,reachable_normal=0;
+  for(const auto &f:frontiers) {
+    if(f.viewpoints_.empty() || (f.average_-pos).norm()>collector_params_->ftr_max_distance)continue;
+    if(isPositionReachable(pos,f.viewpoints_.front().pos_)){
+      reachable_trails+=f.label_==LABEL::TRAIL;reachable_normal+=f.label_==LABEL::FRONTIER;
+    }
+  }
+  log << "counterfactual " << stamp << " " << alternate << " " << selected_branch_ << " " << selected_label_
+      << " " << found << " " << alternative.transpose() << " " << alternative_yaw << " " << reachable_trails
+      << " " << reachable_normal << std::endl;
+  ed_->trails_tour_=std::move(tour);role_=live_role;selected_branch_=live_branch;selected_label_=live_label;
+  ViewNode::vm_=vm;ViewNode::am_=am;std::swap(ViewNode::astar_,audit_astar_);std::swap(ViewNode::caster_,audit_caster_);
 }
 
 bool FameExplorationManager::isPositionReachable(const Vector3d& from, const Vector3d& to) const {
@@ -249,7 +340,7 @@ int FameExplorationManager::planTrajToView(const Vector3d& pos, const Vector3d& 
     const Vector3d& acc, const Vector3d& yaw, const Vector3d& next_pos, const double& next_yaw) {
 
   // Plan trajectory (position and yaw) to the next viewpoint
-  auto t1 = ros::Time::now();
+  auto t1 = fame_runtime::now();
 
   // Compute time lower bound of yaw and use in trajectory generation
   double diff0 = next_yaw - yaw[0];
@@ -309,11 +400,11 @@ int FameExplorationManager::planTrajToView(const Vector3d& pos, const Vector3d& 
   if (planner_manager_->local_data_.position_traj_.getTimeSum() < time_lb - 0.5)
     ROS_ERROR("Lower bound not satified!");
 
-  double traj_plan_time = (ros::Time::now() - t1).toSec();
+  double traj_plan_time = (fame_runtime::now() - t1).seconds();
 
-  t1 = ros::Time::now();
+  t1 = fame_runtime::now();
   planner_manager_->planYawExplore(yaw, next_yaw, true, ep_->relax_time_);
-  double yaw_time = (ros::Time::now() - t1).toSec();
+  double yaw_time = (fame_runtime::now() - t1).seconds();
   ROS_INFO("Traj: %lf, yaw: %lf", traj_plan_time, yaw_time);
 
   return SUCCEED;
@@ -322,14 +413,14 @@ int FameExplorationManager::planTrajToView(const Vector3d& pos, const Vector3d& 
 int FameExplorationManager::updateFrontierStruct(
     const Eigen::Vector3d& pos, double yaw, const Eigen::Vector3d& vel) {
 
-  auto t1 = ros::Time::now();
+  auto t1 = fame_runtime::now();
   auto t2 = t1;
   ed_->views_.clear();
 
   // Search frontiers and group them into clusters
   frontier_finder_->searchFrontiers();
-  double frontier_time = (ros::Time::now() - t1).toSec();
-  t1 = ros::Time::now();
+  double frontier_time = (fame_runtime::now() - t1).seconds();
+  t1 = fame_runtime::now();
 
   // Find viewpoints (x,y,z,yaw) for all clusters; find the informative ones
   frontier_finder_->computeFrontiersToVisit();
@@ -359,17 +450,17 @@ int FameExplorationManager::updateFrontierStruct(
     return 0;
   }
 
-  double view_time = (ros::Time::now() - t1).toSec();
+  double view_time = (fame_runtime::now() - t1).seconds();
 
-  t1 = ros::Time::now();
+  t1 = fame_runtime::now();
   frontier_finder_->updateFrontierCostMatrix();
 
-  double mat_time = (ros::Time::now() - t1).toSec();
+  double mat_time = (fame_runtime::now() - t1).seconds();
   double total_time = frontier_time + view_time + mat_time;
   ROS_INFO("Drone %d: frontier t: %lf, viewpoint t: %lf, mat: %lf", ep_->drone_id_, frontier_time,
       view_time, mat_time);
 
-  ROS_INFO("Total t: %lf", (ros::Time::now() - t2).toSec());
+  ROS_INFO("Total t: %lf", (fame_runtime::now() - t2).seconds());
   return ed_->frontiers_.size();
 }
 
@@ -492,6 +583,7 @@ bool FameExplorationManager::explorerPlan(const Vector3d& pos, const Vector3d& v
     if (total_cost < min_cost) {
 
       min_cost = total_cost;
+      selected_label_=ftr.first; selected_branch_="frontal";
       // Compute next position
       Vector3d diff_vec = centroid - pos;
       Vector3d direction = diff_vec.normalized();
@@ -558,6 +650,7 @@ bool FameExplorationManager::findPathClosestFrontier(const Vector3d& pos, const 
     if (cost < min_cost) {
       // Update flag
       found_ftr = true;
+      selected_label_=ftr.label_; selected_branch_="closest_view";
       // Target
       min_cost = cost;
       next_pos = vp.pos_;
@@ -665,6 +758,7 @@ bool FameExplorationManager::collectorPlan(const Vector3d& pos, const Vector3d& 
     const Vector3d& yaw, Vector3d& next_pos, double& next_yaw) {
 
   if (!findTourOfTrails(pos, vel, yaw, next_pos, next_yaw)) {
+    selected_branch_="collector_greedy";
     return greedyPlan(pos, vel, yaw, next_pos, next_yaw);
   } else {
     return true;
@@ -833,7 +927,7 @@ void FameExplorationManager::shortenPath(vector<Vector3d>& path) {
       // Add waypoints to shorten path only to avoid collision
       ViewNode::caster_->input(short_tour.back(), path[i + 1]);
       Eigen::Vector3i idx;
-      while (ViewNode::caster_->nextId(idx) && ros::ok()) {
+      while (ViewNode::caster_->nextId(idx) && rclcpp::ok()) {
         if (edt_environment_->sdf_map_->getInflateOccupancy(idx) == 1 ||
             edt_environment_->sdf_map_->getOccupancy(idx) == SDFMap::UNKNOWN) {
           short_tour.push_back(path[i]);
@@ -852,7 +946,7 @@ void FameExplorationManager::shortenPath(vector<Vector3d>& path) {
 
 void FameExplorationManager::findGlobalTour(const Vector3d& cur_pos, const Vector3d& cur_vel,
     const Vector3d cur_yaw, vector<int>& indices) {
-  auto t1 = ros::Time::now();
+  auto t1 = fame_runtime::now();
 
   // Get cost matrix for current state and clusters
   Eigen::MatrixXd cost_mat;
@@ -860,8 +954,8 @@ void FameExplorationManager::findGlobalTour(const Vector3d& cur_pos, const Vecto
   const int dimension = cost_mat.rows();
   // std::cout << "mat:   " << cost_mat.rows() << std::endl;
 
-  double mat_time = (ros::Time::now() - t1).toSec();
-  t1 = ros::Time::now();
+  double mat_time = (fame_runtime::now() - t1).seconds();
+  t1 = fame_runtime::now();
 
   // Initialize TSP par file
   ofstream par_file(ep_->tsp_dir_ + "/drone_" + to_string(ep_->drone_id_) + ".par");
@@ -897,7 +991,7 @@ void FameExplorationManager::findGlobalTour(const Vector3d& cur_pos, const Vecto
   prob_file.close();
 
   // solveTSPLKH((ep_->tsp_dir_ + "/drone_" + to_string(ep_->drone_id_) + ".par").c_str());
-  lkh_tsp_solver::SolveTSP srv;
+  fame_interfaces::srv::SolveMTSP::Request srv;
   if (!tsp_client_.call(srv)) {
     ROS_ERROR("Fail to solve TSP.");
     return;
@@ -930,7 +1024,7 @@ void FameExplorationManager::findGlobalTour(const Vector3d& cur_pos, const Vecto
   // Get the path of optimal tour from path matrix
   frontier_finder_->getPathForTour(cur_pos, indices, ed_->frontier_tour_);
 
-  double tsp_time = (ros::Time::now() - t1).toSec();
+  double tsp_time = (fame_runtime::now() - t1).seconds();
   ROS_INFO("Cost mat: %lf, TSP: %lf", mat_time, tsp_time);
 
   // if (tsp_time > 0.1) ROS_BREAK();
@@ -941,7 +1035,7 @@ void FameExplorationManager::refineLocalTour(const Vector3d& cur_pos, const Vect
     const vector<vector<double>>& n_yaws, vector<Vector3d>& refined_pts,
     vector<double>& refined_yaws) {
   double create_time, search_time, parse_time;
-  auto t1 = ros::Time::now();
+  auto t1 = fame_runtime::now();
 
   // Create graph for viewpoints selection
   GraphSearch<ViewNode> g_search;
@@ -977,15 +1071,15 @@ void FameExplorationManager::refineLocalTour(const Vector3d& cur_pos, const Vect
     cur_group.clear();
   }
   std::cout << "" << std::endl;
-  create_time = (ros::Time::now() - t1).toSec();
-  t1 = ros::Time::now();
+  create_time = (fame_runtime::now() - t1).seconds();
+  t1 = fame_runtime::now();
 
   // Search optimal sequence
   vector<ViewNode::Ptr> path;
   g_search.DijkstraSearch(first->id_, final_node->id_, path);
 
-  search_time = (ros::Time::now() - t1).toSec();
-  t1 = ros::Time::now();
+  search_time = (fame_runtime::now() - t1).seconds();
+  t1 = fame_runtime::now();
 
   // Return searched sequence
   for (int i = 1; i < path.size(); ++i) {
@@ -1007,7 +1101,7 @@ void FameExplorationManager::refineLocalTour(const Vector3d& cur_pos, const Vect
   }
   ViewNode::astar_->lambda_heu_ = 10000;
 
-  parse_time = (ros::Time::now() - t1).toSec();
+  parse_time = (fame_runtime::now() - t1).seconds();
   // ROS_WARN("create: %lf, search: %lf, parse: %lf", create_time, search_time, parse_time);
 }
 
@@ -1017,7 +1111,7 @@ void FameExplorationManager::allocateGrids(const vector<Eigen::Vector3d>& positi
     vector<int>& other_ids) {
   // ROS_INFO("Allocate grid.");
 
-  auto t1 = ros::Time::now();
+  auto t1 = fame_runtime::now();
   auto t2 = t1;
 
   if (grid_ids.size() == 1) {  // Only one grid, no need to run ACVRP
@@ -1044,10 +1138,10 @@ void FameExplorationManager::allocateGrids(const vector<Eigen::Vector3d>& positi
   // int unknown = hgrid_->getTotalUnknwon();
   int unknown;
 
-  double mat_time = (ros::Time::now() - t1).toSec();
+  double mat_time = (fame_runtime::now() - t1).seconds();
 
   // Find optimal path through AmTSP
-  t1 = ros::Time::now();
+  t1 = fame_runtime::now();
   const int dimension = mat.rows();
   const int drone_num = positions.size();
 
@@ -1138,10 +1232,10 @@ void FameExplorationManager::allocateGrids(const vector<Eigen::Vector3d>& positi
   file.close();
 
   auto par_dir = ep_->mtsp_dir_ + "/amtsp3_" + to_string(ep_->drone_id_) + ".atsp";
-  t1 = ros::Time::now();
+  t1 = fame_runtime::now();
 
-  lkh_mtsp_solver::SolveMTSP srv;
-  srv.request.prob = 3;
+  fame_interfaces::srv::SolveMTSP::Request srv;
+  srv.prob = 3;
   // if (!tsp_client_.call(srv)) {
   if (!acvrp_client_.call(srv)) {
     ROS_ERROR("Fail to solve ACVRP.");
@@ -1150,11 +1244,11 @@ void FameExplorationManager::allocateGrids(const vector<Eigen::Vector3d>& positi
   // system("/home/boboyu/software/LKH-3.0.6/LKH
   // /home/boboyu/workspaces/hkust_swarm_ws/src/swarm_exploration/utils/lkh_mtsp_solver/resource/amtsp3_1.par");
 
-  double mtsp_time = (ros::Time::now() - t1).toSec();
+  double mtsp_time = (fame_runtime::now() - t1).seconds();
   std::cout << "Allocation time: " << mtsp_time << std::endl;
 
   // Read results
-  t1 = ros::Time::now();
+  t1 = fame_runtime::now();
 
   ifstream fin(ep_->mtsp_dir_ + "/amtsp3_" + to_string(ep_->drone_id_) + ".tour");
   string res;
@@ -1244,6 +1338,7 @@ bool FameExplorationManager::findTourOfTrails(const Vector3d& cur_pos,
     return false;
   } else if (num_trails == 1) {
     // Target pose
+    selected_label_=LABEL::TRAIL; selected_branch_="single_trail";
     next_pos = close_by_trails.front().viewpoints_.front().pos_;
     next_yaw = close_by_trails.front().viewpoints_.front().yaw_;
 
@@ -1276,7 +1371,7 @@ bool FameExplorationManager::findTourOfTrails(const Vector3d& cur_pos,
     // collector_params_->w_previous_goal * previousGoalCost(v.pos_);
   };
 
-  auto start_time = ros::Time::now();
+  auto start_time = fame_runtime::now();
 
   // cost between trails
   int i = 1, j = 1;
@@ -1294,10 +1389,10 @@ bool FameExplorationManager::findTourOfTrails(const Vector3d& cur_pos,
     cost_mat(0, j++) = updateCostFromState(it);
   }
 
-  // ROS_WARN_STREAM("Time to build problem: " << (ros::Time::now() - start_time).toSec() << " s");
+  // ROS_WARN_STREAM("Time to build problem: " << (fame_runtime::now() - start_time).seconds() << " s");
 
   // Create problem to solve
-  start_time = ros::Time::now();
+  start_time = fame_runtime::now();
 
   const int scale = 100;
   ofstream file(ep_->mtsp_dir_ + "/amtsp_" + to_string(ep_->drone_id_) + ".atsp");
@@ -1334,14 +1429,14 @@ bool FameExplorationManager::findTourOfTrails(const Vector3d& cur_pos,
 
   auto par_dir = ep_->mtsp_dir_ + "/amtsp_" + to_string(ep_->drone_id_) + ".atsp";
 
-  lkh_mtsp_solver::SolveMTSP srv;
-  srv.request.prob = 1;
+  fame_interfaces::srv::SolveMTSP::Request srv;
+  srv.prob = 1;
   if (!tsp_client_.call(srv)) {
     ROS_ERROR("Fail to solve ATSP.");
     return false;
   }
 
-  // ROS_WARN_STREAM("Time to solve problem: " << (ros::Time::now() - start_time).toSec() << " s");
+  // ROS_WARN_STREAM("Time to solve problem: " << (fame_runtime::now() - start_time).seconds() << " s");
 
   // Read results
   ifstream fin(ep_->mtsp_dir_ + "/amtsp_" + to_string(ep_->drone_id_) + ".tour");
@@ -1379,7 +1474,7 @@ bool FameExplorationManager::findGlobalTourOfGrid(const vector<Eigen::Vector3d>&
 
   ROS_INFO("Find grid tour---------------");
 
-  auto t1 = ros::Time::now();
+  auto t1 = fame_runtime::now();
 
   auto& grid_ids = ed_->swarm_state_[ep_->drone_id_ - 1].grid_ids_;
 
@@ -1408,10 +1503,10 @@ bool FameExplorationManager::findGlobalTourOfGrid(const vector<Eigen::Vector3d>&
   else
     hgrid_->getCostMatrix(positions, velocities, { {} }, { {} }, grid_ids, mat);
 
-  double mat_time = (ros::Time::now() - t1).toSec();
+  double mat_time = (fame_runtime::now() - t1).seconds();
 
   // Find optimal path through ATSP
-  t1 = ros::Time::now();
+  t1 = fame_runtime::now();
   const int dimension = mat.rows();
   const int drone_num = 1;
 
@@ -1447,20 +1542,20 @@ bool FameExplorationManager::findGlobalTourOfGrid(const vector<Eigen::Vector3d>&
   file.close();
 
   auto par_dir = ep_->mtsp_dir_ + "/amtsp2_" + to_string(ep_->drone_id_) + ".atsp";
-  t1 = ros::Time::now();
+  t1 = fame_runtime::now();
 
-  lkh_mtsp_solver::SolveMTSP srv;
-  srv.request.prob = 2;
+  fame_interfaces::srv::SolveMTSP::Request srv;
+  srv.prob = 2;
   if (!tsp_client_.call(srv)) {
     ROS_ERROR("Fail to solve ATSP.");
     return false;
   }
 
-  double mtsp_time = (ros::Time::now() - t1).toSec();
+  double mtsp_time = (fame_runtime::now() - t1).seconds();
   // std::cout << "AmTSP time: " << mtsp_time << std::endl;
 
   // Read results
-  t1 = ros::Time::now();
+  t1 = fame_runtime::now();
 
   ifstream fin(ep_->mtsp_dir_ + "/amtsp2_" + to_string(ep_->drone_id_) + ".tour");
   string res;
@@ -1532,7 +1627,7 @@ void FameExplorationManager::findTourOfFrontier(const Vector3d& cur_pos, const V
     const Vector3d& cur_yaw, const vector<int>& ftr_ids, const vector<Eigen::Vector3d>& grid_pos,
     vector<int>& indices) {
 
-  auto t1 = ros::Time::now();
+  auto t1 = fame_runtime::now();
 
   vector<Eigen::Vector3d> positions = { cur_pos };
   vector<Eigen::Vector3d> velocities = { cur_vel };
@@ -1544,11 +1639,11 @@ void FameExplorationManager::findTourOfFrontier(const Vector3d& cur_pos, const V
   const int dimension = mat.rows();
   // std::cout << "dim of frontier TSP mat: " << dimension << std::endl;
 
-  double mat_time = (ros::Time::now() - t1).toSec();
+  double mat_time = (fame_runtime::now() - t1).seconds();
   // ROS_INFO("mat time: %lf", mat_time);
 
   // Find optimal allocation through AmTSP
-  t1 = ros::Time::now();
+  t1 = fame_runtime::now();
 
   // Create problem file
   ofstream file(ep_->mtsp_dir_ + "/amtsp_" + to_string(ep_->drone_id_) + ".atsp");
@@ -1584,20 +1679,20 @@ void FameExplorationManager::findTourOfFrontier(const Vector3d& cur_pos, const V
   file.close();
 
   auto par_dir = ep_->mtsp_dir_ + "/amtsp_" + to_string(ep_->drone_id_) + ".atsp";
-  t1 = ros::Time::now();
+  t1 = fame_runtime::now();
 
-  lkh_mtsp_solver::SolveMTSP srv;
-  srv.request.prob = 1;
+  fame_interfaces::srv::SolveMTSP::Request srv;
+  srv.prob = 1;
   if (!tsp_client_.call(srv)) {
     ROS_ERROR("Fail to solve ATSP.");
     return;
   }
 
-  double mtsp_time = (ros::Time::now() - t1).toSec();
+  double mtsp_time = (fame_runtime::now() - t1).seconds();
   // ROS_INFO("AmTSP time: %lf", mtsp_time);
 
   // Read results
-  t1 = ros::Time::now();
+  t1 = fame_runtime::now();
 
   ifstream fin(ep_->mtsp_dir_ + "/amtsp_" + to_string(ep_->drone_id_) + ".tour");
   string res;
@@ -1664,7 +1759,7 @@ void FameExplorationManager::findTourOfFrontier(const Vector3d& cur_pos, const V
   //   frontier_finder_->getPathForTour(positions[i], others[i - 1], ed_->other_tours_[i - 1]);
   // }
 
-  double parse_time = (ros::Time::now() - t1).toSec();
+  double parse_time = (fame_runtime::now() - t1).seconds();
   // ROS_INFO("Cost mat: %lf, TSP: %lf, parse: %f, %d frontiers assigned.", mat_time, mtsp_time,
   //     parse_time, indices.size());
 }

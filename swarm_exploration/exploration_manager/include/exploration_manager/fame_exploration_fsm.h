@@ -3,17 +3,18 @@
 
 #include <Eigen/Eigen>
 
-#include <ros/ros.h>
-#include <nav_msgs/Path.h>
-#include <std_msgs/Empty.h>
-#include <std_msgs/Int32.h>
-#include <nav_msgs/Odometry.h>
-#include <visualization_msgs/Marker.h>
-#include <exploration_manager/DroneState.h>
-#include <exploration_manager/PairOpt.h>
-#include <exploration_manager/PairOptResponse.h>
+#include <fame_runtime/node.hpp>
+#include <nav_msgs/msg/path.hpp>
+#include <std_msgs/msg/empty.hpp>
+#include <std_msgs/msg/int32.hpp>
+#include <nav_msgs/msg/odometry.hpp>
+#include <visualization_msgs/msg/marker.hpp>
+#include <fame_interfaces/msg/drone_state.hpp>
+#include <fame_interfaces/msg/trajectory_execution.hpp>
+#include <fame_interfaces/msg/pair_opt.hpp>
+#include <fame_interfaces/msg/pair_opt_response.hpp>
 #include <exploration_manager/collaboration_assigner.h>
-#include <bspline/Bspline.h>
+#include <bspline/msg/bspline.hpp>
 
 #include <algorithm>
 #include <iostream>
@@ -34,15 +35,16 @@ class FameExplorationManager;
 class PlanningVisualization;
 struct FSMParam;
 struct FSMData;
+struct LocalTrajData;
 
 enum EXPL_STATE { INIT, WAIT_TRIGGER, PLAN_TRAJ, PUB_TRAJ, EXEC_TRAJ, FINISH, IDLE };
 
-inline Eigen::Vector3d geometryMsgToEigen(const geometry_msgs::Point& point_msg) {
+inline Eigen::Vector3d geometryMsgToEigen(const geometry_msgs::msg::Point& point_msg) {
   return Eigen::Vector3d(point_msg.x, point_msg.y, point_msg.z);
 }
 
-inline geometry_msgs::Point eigenToGeometryMsg(const Eigen::Vector3d& point) {
-  geometry_msgs::Point point_msg;
+inline geometry_msgs::msg::Point eigenToGeometryMsg(const Eigen::Vector3d& point) {
+  geometry_msgs::msg::Point point_msg;
   point_msg.x = point.x();
   point_msg.y = point.y();
   point_msg.z = point.z();
@@ -57,13 +59,14 @@ public:
   ~FameExplorationFSM() {
   }
 
-  void init(ros::NodeHandle& nh);
+  void init(fame_runtime::NodeContext& nh);
 
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 
 private:
   /* helper functions */
-  int callExplorationPlanner();
+  int callExplorationPlanner(const fame_runtime::Time& splice);
+  void requestHold();
   void transitState(EXPL_STATE new_state, string pos_call);
   void visualize(int content);
   void clearVisMarker();
@@ -73,21 +76,30 @@ private:
   void findUnallocated(const vector<int>& actives, vector<int>& missed);
 
   /* ROS functions */
-  void FSMCallback(const ros::TimerEvent& e);
-  void safetyCallback(const ros::TimerEvent& e);
-  void frontierCallback(const ros::TimerEvent& e);
-  void heartbitCallback(const ros::TimerEvent& e);
-  void triggerCallback(const geometry_msgs::PoseStampedConstPtr& msg);
-  void odometryCallback(const nav_msgs::OdometryConstPtr& msg);
+  using Execution = fame_interfaces::msg::TrajectoryExecution;
+  fame_runtime::Subscriber execution_sub_;
+  fame_runtime::Publisher execution_stop_;
+  fame_runtime::Publisher state_pub_;
+  std::shared_ptr<LocalTrajData> active_path_;
+  bool has_executed_trajectory_ = false;
+  int64_t pending_revision_ = -1;
+  bool waiting_for_hold_ = false;
+  void executionCallback(const Execution::ConstSharedPtr& msg);
+  void FSMCallback(const fame_runtime::TimerEvent& e);
+  void safetyCallback(const fame_runtime::TimerEvent& e);
+  void frontierCallback(const fame_runtime::TimerEvent& e);
+  void heartbitCallback(const fame_runtime::TimerEvent& e);
+  void triggerCallback(const geometry_msgs::msg::PoseStamped::ConstSharedPtr& msg);
+  void odometryCallback(const nav_msgs::msg::Odometry::ConstSharedPtr& msg);
 
   // Swarm
-  void droneStateTimerCallback(const ros::TimerEvent& e);
-  void droneStateMsgCallback(const exploration_manager::DroneStateConstPtr& msg);
-  void optTimerCallback(const ros::TimerEvent& e);
-  void optMsgCallback(const exploration_manager::PairOptConstPtr& msg);
-  void optResMsgCallback(const exploration_manager::PairOptResponseConstPtr& msg);
-  void swarmTrajCallback(const bspline::BsplineConstPtr& msg);
-  void swarmTrajTimerCallback(const ros::TimerEvent& e);
+  void droneStateTimerCallback(const fame_runtime::TimerEvent& e);
+  void droneStateMsgCallback(const fame_interfaces::msg::DroneState::ConstSharedPtr& msg);
+  void optTimerCallback(const fame_runtime::TimerEvent& e);
+  void optMsgCallback(const fame_interfaces::msg::PairOpt::ConstSharedPtr& msg);
+  void optResMsgCallback(const fame_interfaces::msg::PairOptResponse::ConstSharedPtr& msg);
+  void swarmTrajCallback(const bspline::msg::Bspline::ConstSharedPtr& msg);
+  void swarmTrajTimerCallback(const fame_runtime::TimerEvent& e);
 
   /* planning utils */
   shared_ptr<FastPlannerManager> planner_manager_;
@@ -100,24 +112,24 @@ private:
   EXPL_STATE state_;
 
   /* ROS utils */
-  ros::NodeHandle node_;
-  ros::Timer exec_timer_, safety_timer_, vis_timer_, frontier_timer_;
-  ros::Subscriber trigger_sub_, odom_sub_;
-  ros::Publisher replan_pub_, new_pub_, bspline_pub_;
+  fame_runtime::NodeContext node_;
+  fame_runtime::Timer exec_timer_, safety_timer_, vis_timer_, frontier_timer_;
+  fame_runtime::Subscriber trigger_sub_, odom_sub_;
+  fame_runtime::Publisher replan_pub_, new_pub_, bspline_pub_;
 
   // Logging
-  ros::Timer heartbit_timer_;
-  ros::Publisher stop_pub_, heartbit_pub_;
+  fame_runtime::Timer heartbit_timer_;
+  fame_runtime::Publisher stop_pub_, heartbit_pub_;
 
   // Emergency handler
-  ros::Publisher emergency_handler_pub_;
+  fame_runtime::Publisher emergency_handler_pub_;
   size_t num_fail_;
 
   // Swarm state
-  ros::Publisher drone_state_pub_, opt_pub_, opt_res_pub_, swarm_traj_pub_, grid_tour_pub_,
+  fame_runtime::Publisher drone_state_pub_, opt_pub_, opt_res_pub_, swarm_traj_pub_, grid_tour_pub_,
       hgrid_pub_;
-  ros::Subscriber drone_state_sub_, opt_sub_, opt_res_sub_, swarm_traj_sub_;
-  ros::Timer drone_state_timer_, opt_timer_, swarm_traj_timer_;
+  fame_runtime::Subscriber drone_state_sub_, opt_sub_, opt_res_sub_, swarm_traj_sub_;
+  fame_runtime::Timer drone_state_timer_, opt_timer_, swarm_traj_timer_;
 };
 
 }  // namespace fast_planner

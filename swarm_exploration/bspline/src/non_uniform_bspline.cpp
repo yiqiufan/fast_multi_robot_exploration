@@ -1,5 +1,5 @@
 #include "bspline/non_uniform_bspline.h"
-#include <ros/ros.h>
+#include <fame_runtime/node.hpp>
 
 namespace fast_planner {
 NonUniformBspline::NonUniformBspline(

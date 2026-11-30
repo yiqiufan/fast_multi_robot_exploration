@@ -4,18 +4,18 @@
 #include <Eigen/Eigen>
 #include <algorithm>
 #include <iostream>
-#include <nav_msgs/Path.h>
-#include <ros/ros.h>
-#include <std_msgs/Empty.h>
-#include <nav_msgs/Odometry.h>
+#include <nav_msgs/msg/path.hpp>
+#include <fame_runtime/node.hpp>
+#include <std_msgs/msg/empty.hpp>
+#include <nav_msgs/msg/odometry.hpp>
 #include <vector>
-#include <visualization_msgs/Marker.h>
+#include <visualization_msgs/msg/marker.hpp>
 
 #include <bspline_opt/bspline_optimizer.h>
 #include <path_searching/kinodynamic_astar.h>
 #include <plan_env/edt_environment.h>
 #include <plan_env/obj_predictor.h>
-#include <bspline/Bspline.h>
+#include <bspline/msg/bspline.hpp>
 #include <plan_manage/planner_manager.h>
 #include <traj_utils/planning_visualization.h>
 
@@ -27,13 +27,13 @@ private:
   /* data */
   int test_;
   std::vector<int> test_vec_;
-  ros::NodeHandle nh_;
+  fame_runtime::NodeContext nh_;
 
 public:
   Test(const int& v) {
     test_ = v;
   }
-  Test(ros::NodeHandle& node) {
+  Test(fame_runtime::NodeContext& node) {
     nh_ = node;
   }
   ~Test() {
@@ -71,10 +71,10 @@ private:
   int current_wp_;
 
   /* ROS utils */
-  ros::NodeHandle node_;
-  ros::Timer exec_timer_, safety_timer_, vis_timer_, test_something_timer_;
-  ros::Subscriber waypoint_sub_, odom_sub_;
-  ros::Publisher replan_pub_, new_pub_, bspline_pub_;
+  fame_runtime::NodeContext node_;
+  fame_runtime::Timer exec_timer_, safety_timer_, vis_timer_, test_something_timer_;
+  fame_runtime::Subscriber waypoint_sub_, odom_sub_;
+  fame_runtime::Publisher replan_pub_, new_pub_, bspline_pub_;
 
   /* helper functions */
   bool callKinodynamicReplan();        // front-end and back-end method
@@ -84,10 +84,10 @@ private:
   void printFSMExecState();
 
   /* ROS functions */
-  void execFSMCallback(const ros::TimerEvent& e);
-  void checkCollisionCallback(const ros::TimerEvent& e);
-  void waypointCallback(const nav_msgs::PathConstPtr& msg);
-  void odometryCallback(const nav_msgs::OdometryConstPtr& msg);
+  void execFSMCallback(const fame_runtime::TimerEvent& e);
+  void checkCollisionCallback(const fame_runtime::TimerEvent& e);
+  void waypointCallback(const nav_msgs::msg::Path::ConstSharedPtr& msg);
+  void odometryCallback(const nav_msgs::msg::Odometry::ConstSharedPtr& msg);
 
 public:
   KinoReplanFSM(/* args */) {
@@ -95,7 +95,7 @@ public:
   ~KinoReplanFSM() {
   }
 
-  void init(ros::NodeHandle& nh);
+  void init(fame_runtime::NodeContext& nh);
 
   vector<double> replan_time_;
 

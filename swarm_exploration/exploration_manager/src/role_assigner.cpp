@@ -2,7 +2,7 @@
 
 namespace fast_planner {
 
-RoleAssigner::RoleAssigner(const ros::NodeHandle& nh) {
+RoleAssigner::RoleAssigner(const fame_runtime::NodeContext& nh) {
   params_.reset(new RoleParams);
   nh.param("role_assigner/region_size", params_->region_size, 8.0);
   nh.param("role_assigner/cluster_xy_size", params_->cluster_xy_size, 3.0);

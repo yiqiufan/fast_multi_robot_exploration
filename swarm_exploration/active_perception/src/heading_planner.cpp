@@ -4,7 +4,7 @@
 
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
-#include <visualization_msgs/Marker.h>
+#include <visualization_msgs/msg/marker.hpp>
 
 #include <iostream>
 #include <future>
@@ -99,10 +99,10 @@ void Graph::dijkstraSearch(const int& start, const int& goal, vector<YawVertex::
   ROS_ASSERT(false);
 }
 
-HeadingPlanner::HeadingPlanner(ros::NodeHandle& nh) {
-  frontier_pub_ = nh.advertise<sensor_msgs::PointCloud2>("/heading_planner/frontier", 20);
-  visib_pub_ = nh.advertise<sensor_msgs::PointCloud2>("/heading_planner/visib", 20);
-  box_pub_ = nh.advertise<visualization_msgs::Marker>("/heading_planner/box", 20);
+HeadingPlanner::HeadingPlanner(fame_runtime::NodeContext& nh) {
+  frontier_pub_ = nh.advertise<sensor_msgs::msg::PointCloud2>("/heading_planner/frontier", 20);
+  visib_pub_ = nh.advertise<sensor_msgs::msg::PointCloud2>("/heading_planner/visib", 20);
+  box_pub_ = nh.advertise<visualization_msgs::msg::Marker>("/heading_planner/box", 20);
 
   nh.param("heading_planner/yaw_diff", yaw_diff_, -1.0);
   nh.param("heading_planner/lambda1", lambda1_, -1.0);
@@ -177,7 +177,7 @@ void HeadingPlanner::searchPathOfYaw(const vector<Eigen::Vector3d>& pts, const v
 
   for (int i = 0; i < yaws.size(); ++i) {
     // add one layer of vertice representing discretized yaws at one waypoint
-    auto t1 = ros::Time::now();
+    auto t1 = fame_runtime::now();
     bool start_end = (i == 0 || i == yaws.size() - 1);
     if (start_end) {  // start and end vertice
       YawVertex::Ptr vert(new YawVertex(yaws[i], 0, gid++));
@@ -208,7 +208,7 @@ void HeadingPlanner::searchPathOfYaw(const vector<Eigen::Vector3d>& pts, const v
     // }
     // std::cout << "" << std::endl;
     // connect vertice from last layer to this layer
-    // std::cout << "-------------" << (ros::Time::now() - t1).toSec() << " secs" <<
+    // std::cout << "-------------" << (fame_runtime::now() - t1).seconds() << " secs" <<
     // std::endl;
 
     for (auto v1 : last_layer) {
@@ -220,7 +220,7 @@ void HeadingPlanner::searchPathOfYaw(const vector<Eigen::Vector3d>& pts, const v
     last_layer.clear();
     last_layer.swap(layer);
   }
-  auto t1 = ros::Time::now();
+  auto t1 = fame_runtime::now();
   vector<YawVertex::Ptr> vert_path;
   yaw_graph.dijkstraSearch(0, gid - 1, vert_path);
 
@@ -235,7 +235,7 @@ void HeadingPlanner::searchPathOfYaw(const vector<Eigen::Vector3d>& pts, const v
 double HeadingPlanner::calcInformationGain(const Eigen::Vector3d& pt, const double& yaw,
     const Eigen::MatrixXd& ctrl_pts, const int& task_id) {
   // compute camera transform
-  auto t1 = ros::Time::now();
+  auto t1 = fame_runtime::now();
   Eigen::Matrix3d R_wb;
   R_wb << cos(yaw), -sin(yaw), 0.0, sin(yaw), cos(yaw), 0.0, 0.0, 0.0, 1.0;
 
@@ -308,13 +308,13 @@ double HeadingPlanner::calcInformationGain(const Eigen::Vector3d& pt, const doub
       }
   // double dist = (cur_pos - pos).norm();
   // gain = gain * exp(-lambda_ * dist);
-  // sensor_msgs::PointCloud2 msg;
+  // sensor_msgs::msg::PointCloud2 msg;
   // pcl::toROSMsg(gain_pts, msg);
   // msg.header.frame_id = "world";
   // visib_pub_.publish(msg);
 
-  // ROS_WARN("gain %d is %lf, cost %lf secs", task_id, gain, (ros::Time::now() -
-  // t1).toSec());
+  // ROS_WARN("gain %d is %lf, cost %lf secs", task_id, gain, (fame_runtime::now() -
+  // t1).seconds());
   // std::cout << "gain: " << gain << std::endl;
   return gain;
 }
@@ -322,7 +322,7 @@ double HeadingPlanner::calcInformationGain(const Eigen::Vector3d& pt, const doub
 double HeadingPlanner::calcInfoGain(
     const Eigen::Vector3d& pt, const double& yaw, const int& task_id) {
   // compute camera transform
-  auto t1 = ros::Time::now();
+  auto t1 = fame_runtime::now();
   Eigen::Matrix3d R_wb;
   R_wb << cos(yaw), -sin(yaw), 0.0, sin(yaw), cos(yaw), 0.0, 0.0, 0.0, 1.0;
 
@@ -378,13 +378,13 @@ double HeadingPlanner::calcInfoGain(
   }
   // double dist = (cur_pos - pos).norm();
   // gain = gain * exp(-lambda_ * dist);
-  // sensor_msgs::PointCloud2 msg;
+  // sensor_msgs::msg::PointCloud2 msg;
   // pcl::toROSMsg(gain_pts, msg);
   // msg.header.frame_id = "world";
   // visib_pub_.publish(msg);
 
-  // ROS_WARN("gain %d is %lf, cost %lf secs", task_id, gain, (ros::Time::now() -
-  // t1).toSec());
+  // ROS_WARN("gain %d is %lf, cost %lf secs", task_id, gain, (fame_runtime::now() -
+  // t1).seconds());
   return gain;
 }
 
@@ -416,11 +416,11 @@ void HeadingPlanner::calcFovAABB(const Eigen::Matrix3d& R_wc, const Eigen::Vecto
 }
 
 void HeadingPlanner::visualizeBox(const Eigen::Vector3d& lb, const Eigen::Vector3d& ub) {
-  visualization_msgs::Marker mk;
+  visualization_msgs::msg::Marker mk;
   mk.header.frame_id = "world";
-  mk.header.stamp = ros::Time::now();
-  mk.type = visualization_msgs::Marker::CUBE;
-  mk.action = visualization_msgs::Marker::ADD;
+  mk.header.stamp = fame_runtime::now();
+  mk.type = visualization_msgs::msg::Marker::CUBE;
+  mk.action = visualization_msgs::msg::Marker::ADD;
   mk.id = 0;
 
   Eigen::Vector3d pos = 0.5 * (lb + ub);
@@ -511,7 +511,7 @@ void HeadingPlanner::setFrontier(const vector<vector<Eigen::Vector3d>>& frontier
 
 void HeadingPlanner::calcVisibFrontier(
     const Eigen::Vector3d& pt, const double& yaw, unordered_map<int, int>& visib_idx) {
-  auto t1 = ros::Time::now();
+  auto t1 = fame_runtime::now();
 
   // search relevant frontier points
   pcl::PointXYZ search_pt(pt[0], pt[1], pt[2]);
@@ -549,11 +549,11 @@ void HeadingPlanner::calcVisibFrontier(
   // visib_pts.header.frame_id = "world";
 
   // // visualize to debug
-  // sensor_msgs::PointCloud2 msg;
+  // sensor_msgs::msg::PointCloud2 msg;
   // pcl::toROSMsg(visib_pts, msg);
   // visib_pub_.publish(msg);
 
-  // std::cout << "visib fronter time: " << (ros::Time::now() - t1).toSec() <<
+  // std::cout << "visib fronter time: " << (fame_runtime::now() - t1).seconds() <<
   // std::endl; std::cout << "visib size: " << visib_pts.points.size() << std::endl;
 }
 
@@ -576,7 +576,7 @@ void HeadingPlanner::showVisibFrontier(const vector<YawVertex::Ptr>& path) {
   // extract.setIndices(indices);
   // extract.filter(output1);
 
-  // sensor_msgs::PointCloud2 msg;
+  // sensor_msgs::msg::PointCloud2 msg;
   // pcl::toROSMsg(output1, msg);
   // visib_pub_.publish(msg);
 
@@ -585,7 +585,7 @@ void HeadingPlanner::showVisibFrontier(const vector<YawVertex::Ptr>& path) {
   // pcl::toROSMsg(output2, msg);
   // frontier_pub_.publish(msg);
 
-  sensor_msgs::PointCloud2 msg;
+  sensor_msgs::msg::PointCloud2 msg;
   pcl::toROSMsg(*frontier_, msg);
   frontier_pub_.publish(msg);
 }

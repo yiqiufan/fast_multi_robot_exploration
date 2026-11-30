@@ -4,7 +4,7 @@
 
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
-#include <visualization_msgs/Marker.h>
+#include <visualization_msgs/msg/marker.hpp>
 
 #include <fstream>
 
@@ -57,51 +57,51 @@ void MapROS::init() {
   random_device rd;
   eng_ = default_random_engine(rd());
 
-  esdf_timer_ = node_.createTimer(ros::Duration(0.05), &MapROS::updateESDFCallback, this);
-  vis_timer_ = node_.createTimer(ros::Duration(0.2), &MapROS::visCallback, this);
+  esdf_timer_ = node_.createTimer(rclcpp::Duration::from_seconds(0.05), &MapROS::updateESDFCallback, this);
+  vis_timer_ = node_.createTimer(rclcpp::Duration::from_seconds(0.2), &MapROS::visCallback, this);
 
-  map_all_pub_ = node_.advertise<sensor_msgs::PointCloud2>("/sdf_map/occupancy_all", 10);
-  map_local_pub_ = node_.advertise<sensor_msgs::PointCloud2>("/sdf_map/occupancy_local", 10);
+  map_all_pub_ = node_.advertise<sensor_msgs::msg::PointCloud2>("/sdf_map/occupancy_all", 10);
+  map_local_pub_ = node_.advertise<sensor_msgs::msg::PointCloud2>("/sdf_map/occupancy_local", 10);
   map_local_inflate_pub_ =
-      node_.advertise<sensor_msgs::PointCloud2>("/sdf_map/occupancy_local_inflate", 10);
-  free_pub_ = node_.advertise<sensor_msgs::PointCloud2>("/sdf_map/free", 1);
-  unknown_pub_ = node_.advertise<sensor_msgs::PointCloud2>("/sdf_map/unknown", 1);
-  esdf_pub_ = node_.advertise<sensor_msgs::PointCloud2>("/sdf_map/esdf", 10);
-  update_range_pub_ = node_.advertise<visualization_msgs::Marker>("/sdf_map/update_range", 10);
-  depth_pub_ = node_.advertise<sensor_msgs::PointCloud2>("/sdf_map/depth_cloud", 10);
+      node_.advertise<sensor_msgs::msg::PointCloud2>("/sdf_map/occupancy_local_inflate", 10);
+  free_pub_ = node_.advertise<sensor_msgs::msg::PointCloud2>("/sdf_map/free", 1);
+  unknown_pub_ = node_.advertise<sensor_msgs::msg::PointCloud2>("/sdf_map/unknown", 1);
+  esdf_pub_ = node_.advertise<sensor_msgs::msg::PointCloud2>("/sdf_map/esdf", 10);
+  update_range_pub_ = node_.advertise<visualization_msgs::msg::Marker>("/sdf_map/update_range", 10);
+  depth_pub_ = node_.advertise<sensor_msgs::msg::PointCloud2>("/sdf_map/depth_cloud", 10);
 
   // basecoor_sub_ = node_.subscribe("/sdf_map/basecoor", 10, &MapROS::basecoorCallback, this);
 
-  depth_sub_.reset(new message_filters::Subscriber<sensor_msgs::Image>(node_, "/map_ros/depth", 1));
+  depth_sub_.reset(new message_filters::Subscriber<sensor_msgs::msg::Image>(fame_runtime::node.get(), "/map_ros/depth", rmw_qos_profile_default));
   cloud_sub_.reset(
-      new message_filters::Subscriber<sensor_msgs::PointCloud2>(node_, "/map_ros/cloud", 1));
+      new message_filters::Subscriber<sensor_msgs::msg::PointCloud2>(fame_runtime::node.get(), "/map_ros/cloud", rmw_qos_profile_default));
   pose_sub_.reset(
-      new message_filters::Subscriber<geometry_msgs::PoseStamped>(node_, "/map_ros/pose", 1));
+      new message_filters::Subscriber<geometry_msgs::msg::PoseStamped>(fame_runtime::node.get(), "/map_ros/pose", rmw_qos_profile_default));
 
   sync_image_pose_.reset(new message_filters::Synchronizer<MapROS::SyncPolicyImagePose>(
       MapROS::SyncPolicyImagePose(2), *depth_sub_, *pose_sub_));
-  sync_image_pose_->registerCallback(boost::bind(&MapROS::depthPoseCallback, this, _1, _2));
+  sync_image_pose_->registerCallback(std::bind(&MapROS::depthPoseCallback, this, std::placeholders::_1, std::placeholders::_2));
   // sync_cloud_pose_.reset(new message_filters::Synchronizer<MapROS::SyncPolicyCloudPose>(
   //     MapROS::SyncPolicyCloudPose(2), *cloud_sub_, *pose_sub_));
   // sync_cloud_pose_->registerCallback(boost::bind(&MapROS::cloudPoseCallback, this, _1, _2));
 
-  map_start_time_ = ros::Time::now();
+  map_start_time_ = fame_runtime::now();
 }
 
-void MapROS::visCallback(const ros::TimerEvent& e) {
+void MapROS::visCallback(const fame_runtime::TimerEvent& e) {
   publishMapLocal();
   if (show_all_map_) {
     // Limit the frequency of all map
     static double tpass = 0.0;
-    tpass += (e.current_real - e.last_real).toSec();
+    tpass += (e.current_real - e.last_real).seconds();
     if (tpass > 0.1) {
       publishMapAll();
       tpass = 0.0;
     }
     static double tpass2 = 0.0;
-    tpass2 += (e.current_real - e.last_real).toSec();
+    tpass2 += (e.current_real - e.last_real).seconds();
     if (tpass2 > 0.5) {
-      // publishFree();
+      publishFree();
       // publishUnknown();
       tpass2 = 0.0;
     }
@@ -113,24 +113,24 @@ void MapROS::visCallback(const ros::TimerEvent& e) {
   // publishDepth();
 }
 
-void MapROS::updateESDFCallback(const ros::TimerEvent& /*event*/) {
+void MapROS::updateESDFCallback(const fame_runtime::TimerEvent& /*event*/) {
   if (!esdf_need_update_) return;
-  auto t1 = ros::Time::now();
+  auto t1 = fame_runtime::now();
 
   map_->updateESDF3d();
   esdf_need_update_ = false;
 
-  auto t2 = ros::Time::now();
-  esdf_time_ += (t2 - t1).toSec();
-  max_esdf_time_ = max(max_esdf_time_, (t2 - t1).toSec());
+  auto t2 = fame_runtime::now();
+  esdf_time_ += (t2 - t1).seconds();
+  max_esdf_time_ = max(max_esdf_time_, (t2 - t1).seconds());
   esdf_num_++;
   if (show_esdf_time_)
-    ROS_WARN("ESDF t: cur: %lf, avg: %lf, max: %lf", (t2 - t1).toSec(), esdf_time_ / esdf_num_,
+    ROS_WARN("ESDF t: cur: %lf, avg: %lf, max: %lf", (t2 - t1).seconds(), esdf_time_ / esdf_num_,
         max_esdf_time_);
 }
 
 void MapROS::depthPoseCallback(
-    const sensor_msgs::ImageConstPtr& img, const geometry_msgs::PoseStampedConstPtr& pose) {
+    const sensor_msgs::msg::Image::ConstSharedPtr& img, const geometry_msgs::msg::PoseStamped::ConstSharedPtr& pose) {
   camera_pos_(0) = pose->pose.position.x;
   camera_pos_(1) = pose->pose.position.y;
   camera_pos_(2) = pose->pose.position.z;
@@ -147,36 +147,36 @@ void MapROS::depthPoseCallback(
     (cv_ptr->image).convertTo(cv_ptr->image, CV_16UC1, k_depth_scaling_factor_);
   cv_ptr->image.copyTo(*depth_image_);
 
-  auto t1 = ros::Time::now();
+  auto t1 = fame_runtime::now();
 
   // generate point cloud, update map
   processDepthImage();
   map_->inputPointCloud(point_cloud_, proj_points_cnt, camera_pos_);
 
-  // ROS_WARN("Depth and inputcloud time: %lf", (ros::Time::now() - t1).toSec());
+  // ROS_WARN("Depth and inputcloud time: %lf", (fame_runtime::now() - t1).seconds());
 
   if (local_updated_) {
-    // t1 = ros::Time::now();
+    // t1 = fame_runtime::now();
 
     map_->clearAndInflateLocalMap();
 
-    // ROS_WARN("Inflate time: %lf", (ros::Time::now() - t1).toSec());
+    // ROS_WARN("Inflate time: %lf", (fame_runtime::now() - t1).seconds());
 
     esdf_need_update_ = true;
     local_updated_ = false;
   }
 
-  auto t2 = ros::Time::now();
-  fuse_time_ += (t2 - t1).toSec();
-  max_fuse_time_ = max(max_fuse_time_, (t2 - t1).toSec());
+  auto t2 = fame_runtime::now();
+  fuse_time_ += (t2 - t1).seconds();
+  max_fuse_time_ = max(max_fuse_time_, (t2 - t1).seconds());
   fuse_num_ += 1;
   if (show_occ_time_)
-    ROS_WARN("Fusion t: cur: %lf, avg: %lf, max: %lf", (t2 - t1).toSec(), fuse_time_ / fuse_num_,
+    ROS_WARN("Fusion t: cur: %lf, avg: %lf, max: %lf", (t2 - t1).seconds(), fuse_time_ / fuse_num_,
         max_fuse_time_);
 }
 
 void MapROS::cloudPoseCallback(
-    const sensor_msgs::PointCloud2ConstPtr& msg, const geometry_msgs::PoseStampedConstPtr& pose) {
+    const sensor_msgs::msg::PointCloud2::ConstSharedPtr& msg, const geometry_msgs::msg::PoseStamped::ConstSharedPtr& pose) {
   camera_pos_(0) = pose->pose.position.x;
   camera_pos_(1) = pose->pose.position.y;
   camera_pos_(2) = pose->pose.position.z;
@@ -329,12 +329,12 @@ void MapROS::publishMapAll() {
   cloud1.height = 1;
   cloud1.is_dense = true;
   cloud1.header.frame_id = frame_id_;
-  sensor_msgs::PointCloud2 cloud_msg;
+  sensor_msgs::msg::PointCloud2 cloud_msg;
   pcl::toROSMsg(cloud1, cloud_msg);
   map_all_pub_.publish(cloud_msg);
 
   // // Output time and known volumn
-  // double time_now = (ros::Time::now() - map_start_time_).toSec();
+  // double time_now = (fame_runtime::now() - map_start_time_).seconds();
   // double known_volumn = 0;
 
   // for (int x = map_->mp_->box_min_(0) /* + 1 */; x < map_->mp_->box_max_(0); ++x)
@@ -402,7 +402,7 @@ void MapROS::publishMapLocal() {
   cloud2.height = 1;
   cloud2.is_dense = true;
   cloud2.header.frame_id = frame_id_;
-  sensor_msgs::PointCloud2 cloud_msg;
+  sensor_msgs::msg::PointCloud2 cloud_msg;
 
   pcl::toROSMsg(cloud, cloud_msg);
   map_local_pub_.publish(cloud_msg);
@@ -449,7 +449,7 @@ void MapROS::publishFree() {
   free.height = 1;
   free.is_dense = true;
   free.header.frame_id = frame_id_;
-  sensor_msgs::PointCloud2 free_msg;
+  sensor_msgs::msg::PointCloud2 free_msg;
   pcl::toROSMsg(free, free_msg);
   free_pub_.publish(free_msg);
 }
@@ -483,7 +483,7 @@ void MapROS::publishUnknown() {
   cloud.height = 1;
   cloud.is_dense = true;
   cloud.header.frame_id = frame_id_;
-  sensor_msgs::PointCloud2 cloud_msg;
+  sensor_msgs::msg::PointCloud2 cloud_msg;
   pcl::toROSMsg(cloud, cloud_msg);
   unknown_pub_.publish(cloud_msg);
 }
@@ -498,23 +498,23 @@ void MapROS::publishDepth() {
   cloud.height = 1;
   cloud.is_dense = true;
   cloud.header.frame_id = frame_id_;
-  sensor_msgs::PointCloud2 cloud_msg;
+  sensor_msgs::msg::PointCloud2 cloud_msg;
   pcl::toROSMsg(cloud, cloud_msg);
   depth_pub_.publish(cloud_msg);
 }
 
 void MapROS::publishUpdateRange() {
   Eigen::Vector3d esdf_min_pos, esdf_max_pos, cube_pos, cube_scale;
-  visualization_msgs::Marker mk;
+  visualization_msgs::msg::Marker mk;
   map_->indexToPos(map_->md_->local_bound_min_, esdf_min_pos);
   map_->indexToPos(map_->md_->local_bound_max_, esdf_max_pos);
 
   cube_pos = 0.5 * (esdf_min_pos + esdf_max_pos);
   cube_scale = esdf_max_pos - esdf_min_pos;
   mk.header.frame_id = frame_id_;
-  mk.header.stamp = ros::Time::now();
-  mk.type = visualization_msgs::Marker::CUBE;
-  mk.action = visualization_msgs::Marker::ADD;
+  mk.header.stamp = fame_runtime::now();
+  mk.type = visualization_msgs::msg::Marker::CUBE;
+  mk.action = visualization_msgs::msg::Marker::ADD;
   mk.id = 0;
   mk.pose.position.x = cube_pos(0);
   mk.pose.position.y = cube_pos(1);
@@ -570,7 +570,7 @@ void MapROS::publishESDF() {
   cloud.height = 1;
   cloud.is_dense = true;
   cloud.header.frame_id = frame_id_;
-  sensor_msgs::PointCloud2 cloud_msg;
+  sensor_msgs::msg::PointCloud2 cloud_msg;
   pcl::toROSMsg(cloud, cloud_msg);
 
   esdf_pub_.publish(cloud_msg);

@@ -1,7 +1,7 @@
 #ifndef COLLABORATION_ASSIGNER_H
 #define COLLABORATION_ASSIGNER_H
 
-#include <ros/ros.h>
+#include <fame_runtime/node.hpp>
 #include <Eigen/Dense>
 
 using namespace std;
@@ -29,7 +29,7 @@ static string stateToString(COLLAB_STATE state) {
 
 class CollaborationAssigner {
 public:
-  CollaborationAssigner(const ros::NodeHandle& nh);
+  CollaborationAssigner(const fame_runtime::NodeContext& nh);
   ~CollaborationAssigner();
 
   bool optimizePositions(const Eigen::Vector3d& x1, const Eigen::Vector3d& x2,

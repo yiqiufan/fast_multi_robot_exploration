@@ -7,7 +7,7 @@
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
 #include <pcl_conversions/pcl_conversions.h>
-#include <visualization_msgs/Marker.h>
+#include <visualization_msgs/msg/marker.hpp>
 
 namespace fast_planner {
 // SECTION interfaces for setup and query
@@ -19,7 +19,7 @@ FastPlannerManager::~FastPlannerManager() {
   std::cout << "des manager" << std::endl;
 }
 
-void FastPlannerManager::initPlanModules(ros::NodeHandle& nh) {
+void FastPlannerManager::initPlanModules(fame_runtime::NodeContext& nh) {
   /* read algorithm parameters */
 
   nh.param("manager/max_vel", pp_.max_vel_, -1.0);
@@ -96,7 +96,7 @@ void FastPlannerManager::setGlobalWaypoints(vector<Eigen::Vector3d>& waypoints) 
 }
 
 bool FastPlannerManager::checkTrajCollision(double& distance) {
-  double t_now = (ros::Time::now() - local_data_.start_time_).toSec();
+  double t_now = (fame_runtime::now() - local_data_.start_time_).seconds();
 
   Eigen::Vector3d cur_pt = local_data_.position_traj_.evaluateDeBoorT(t_now);
   double radius = 0.0;
@@ -143,7 +143,7 @@ bool FastPlannerManager::kinodynamicReplan(const Eigen::Vector3d& start_pt,
 
   // Kinodynamic path searching
 
-  auto t1 = ros::Time::now();
+  auto t1 = fame_runtime::now();
 
   kino_path_finder_->reset();
   int status = kino_path_finder_->search(start_pt, start_vel, start_acc, end_pt, end_vel, true);
@@ -159,8 +159,8 @@ bool FastPlannerManager::kinodynamicReplan(const Eigen::Vector3d& start_pt,
   }
   plan_data_.kino_path_ = kino_path_finder_->getKinoTraj(0.01);
 
-  double t_search = (ros::Time::now() - t1).toSec();
-  t1 = ros::Time::now();
+  double t_search = (fame_runtime::now() - t1).seconds();
+  t1 = fame_runtime::now();
 
   // Parameterize path to B-spline
   double ts = pp_.ctrl_pt_dist / pp_.max_vel_;
@@ -200,7 +200,7 @@ bool FastPlannerManager::kinodynamicReplan(const Eigen::Vector3d& start_pt,
   //           << (start2[1] - start[1]).norm() << ", " << (start2[2] - start[2]).norm() << ")"
   //           << std::endl;
 
-  double t_opt = (ros::Time::now() - t1).toSec();
+  double t_opt = (fame_runtime::now() - t1).seconds();
   // ROS_INFO("Kino t: %lf, opt: %lf", t_search, t_opt);
 
   updateTrajInfo();
@@ -325,7 +325,7 @@ bool FastPlannerManager::planGlobalTraj(const Eigen::Vector3d& start_pos) {
   PolynomialTraj gl_traj;
   PolynomialTraj::waypointsTraj(pos, zero, zero, zero, zero, time, gl_traj);
 
-  auto time_now = ros::Time::now();
+  auto time_now = fame_runtime::now();
   global_data_.setGlobalTraj(gl_traj, time_now);
 
   // truncate a local trajectory
@@ -347,11 +347,11 @@ bool FastPlannerManager::planGlobalTraj(const Eigen::Vector3d& start_pos) {
 }
 
 bool FastPlannerManager::topoReplan(bool collide) {
-  ros::Time t1, t2;
+  fame_runtime::Time t1, t2;
 
   /* truncate a new local segment for replanning */
-  ros::Time time_now = ros::Time::now();
-  double t_now = (time_now - global_data_.global_start_time_).toSec();
+  fame_runtime::Time time_now = fame_runtime::now();
+  double t_now = (time_now - global_data_.global_start_time_).seconds();
   double local_traj_dt, local_traj_duration;
 
   Eigen::MatrixXd ctrl_pts = paramLocalTraj(t_now, local_traj_dt, local_traj_duration);
@@ -397,7 +397,7 @@ bool FastPlannerManager::topoReplan(bool collide) {
 
       /* Optimize trajectory using different topo guiding paths */
       ROS_INFO("[Optimize]: ---------");
-      t1 = ros::Time::now();
+      t1 = fame_runtime::now();
 
       plan_data_.topo_traj_pos1_.resize(select_paths.size());
       plan_data_.topo_traj_pos2_.resize(select_paths.size());
@@ -410,7 +410,7 @@ bool FastPlannerManager::topoReplan(bool collide) {
       }
       for (int i = 0; i < select_paths.size(); ++i) optimize_threads[i].join();
 
-      double t_opt = (ros::Time::now() - t1).toSec();
+      double t_opt = (fame_runtime::now() - t1).seconds();
       cout << "[planner]: optimization time: " << t_opt << endl;
 
       NonUniformBspline best_traj;
@@ -425,7 +425,7 @@ bool FastPlannerManager::topoReplan(bool collide) {
   }
   updateTrajInfo();
 
-  double tr = (ros::Time::now() - time_now).toSec();
+  double tr = (fame_runtime::now() - time_now).seconds();
   ROS_WARN("Replan time: %lf", tr);
 
   return true;
@@ -440,7 +440,7 @@ void FastPlannerManager::selectBestTraj(NonUniformBspline& traj) {
 }
 
 void FastPlannerManager::refineTraj(NonUniformBspline& best_traj) {
-  ros::Time t1 = ros::Time::now();
+  fame_runtime::Time t1 = fame_runtime::now();
   plan_data_.no_visib_traj_ = best_traj;
 
   int cost_function = BsplineOptimizer::NORMAL_PHASE;
@@ -506,7 +506,7 @@ void FastPlannerManager::reparamBspline(NonUniformBspline& bspline, double ratio
 
 void FastPlannerManager::optimizeTopoBspline(
     double start_t, double duration, vector<Eigen::Vector3d> guide_path, int traj_id) {
-  auto t1 = ros::Time::now();
+  auto t1 = fame_runtime::now();
 
   // Re-parameterize B-spline according to the length of guide path
   int seg_num = topo_prm_->pathLength(guide_path) / pp_.ctrl_pt_dist;
@@ -536,8 +536,8 @@ void FastPlannerManager::optimizeTopoBspline(
 
   // std::cout << "guide pt num: " << guide_pt.size() << std::endl;
 
-  double tm1 = (ros::Time::now() - t1).toSec();
-  t1 = ros::Time::now();
+  double tm1 = (fame_runtime::now() - t1).seconds();
+  t1 = fame_runtime::now();
 
   // First phase, path-guided optimization
   bspline_optimizers_[traj_id]->setBoundaryStates(start, end);
@@ -545,8 +545,8 @@ void FastPlannerManager::optimizeTopoBspline(
   bspline_optimizers_[traj_id]->optimize(ctrl_pts, dt, BsplineOptimizer::GUIDE_PHASE, 0, 1);
   plan_data_.topo_traj_pos1_[traj_id] = NonUniformBspline(ctrl_pts, pp_.bspline_degree_, dt);
 
-  double tm2 = (ros::Time::now() - t1).toSec();
-  t1 = ros::Time::now();
+  double tm2 = (fame_runtime::now() - t1).seconds();
+  t1 = fame_runtime::now();
 
   // Second phase, smooth+safety+feasibility
   int cost_func = BsplineOptimizer::NORMAL_PHASE;
@@ -556,7 +556,7 @@ void FastPlannerManager::optimizeTopoBspline(
   bspline_optimizers_[traj_id]->optimize(ctrl_pts, dt, cost_func, 1, 1);
   plan_data_.topo_traj_pos2_[traj_id] = NonUniformBspline(ctrl_pts, pp_.bspline_degree_, dt);
 
-  double tm3 = (ros::Time::now() - t1).toSec();
+  double tm3 = (fame_runtime::now() - t1).seconds();
   // ROS_INFO("optimization %d cost %lf, %lf, %lf seconds.", traj_id, tm1, tm2, tm3);
 }
 
@@ -651,7 +651,7 @@ void FastPlannerManager::findCollisionRange(vector<Eigen::Vector3d>& colli_start
 // !SECTION
 
 void FastPlannerManager::planYaw(const Eigen::Vector3d& start_yaw) {
-  auto t1 = ros::Time::now();
+  auto t1 = fame_runtime::now();
   // calculate waypoints of heading
 
   auto& pos = local_data_.position_traj_;
@@ -726,7 +726,7 @@ void FastPlannerManager::planYaw(const Eigen::Vector3d& start_yaw) {
   plan_data_.dt_yaw_ = dt_yaw;
   plan_data_.dt_yaw_path_ = dt_yaw;
 
-  std::cout << "yaw time: " << (ros::Time::now() - t1).toSec() << std::endl;
+  std::cout << "yaw time: " << (fame_runtime::now() - t1).seconds() << std::endl;
 }
 
 // only consider smoothness and boundary state
@@ -824,7 +824,7 @@ void FastPlannerManager::planYawExplore(const Eigen::Vector3d& start_yaw, const 
   // }
   // std::cout << "" << std::endl;
 
-  auto t1 = ros::Time::now();
+  auto t1 = fame_runtime::now();
 
   // Call B-spline optimization solver
   int cost_func = BsplineOptimizer::SMOOTHNESS | BsplineOptimizer::START | BsplineOptimizer::END |
@@ -836,7 +836,7 @@ void FastPlannerManager::planYawExplore(const Eigen::Vector3d& start_yaw, const 
   bspline_optimizers_[1]->setWaypoints(waypts, waypt_idx);
   bspline_optimizers_[1]->optimize(yaw, dt_yaw, cost_func, 1, 1);
 
-  // std::cout << "2: " << (ros::Time::now() - t1).toSec() << std::endl;
+  // std::cout << "2: " << (fame_runtime::now() - t1).seconds() << std::endl;
 
   // Update traj info
   local_data_.yaw_traj_.setUniformBspline(yaw, 3, dt_yaw);
@@ -874,8 +874,8 @@ bool FastPlannerManager::checkSwarmCollision(const int& id) {
 
   auto& traj = swarm_traj_data_.swarm_trajs_[id - 1];
 
-  double self_t = 0.02 + (ros::Time::now() - local_data_.start_time_).toSec();
-  double other_t = 0.02 + ros::Time::now().toSec() - traj.start_time_;
+  double self_t = 0.02 + (fame_runtime::now() - local_data_.start_time_).seconds();
+  double other_t = 0.02 + fame_runtime::now().seconds() - traj.start_time_;
 
   while (self_t < local_data_.duration_ && self_t > 0 && other_t < traj.duration_) {
     auto self_pos = local_data_.position_traj_.evaluateDeBoorT(self_t);

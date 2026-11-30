@@ -37,7 +37,7 @@ private:
 
 public:
   VisibilityUtil();
-  VisibilityUtil(const ros::NodeHandle& nh);
+  VisibilityUtil(const fame_runtime::NodeContext& nh);
   ~VisibilityUtil();
   void setEDTEnvironment(const EDTEnvironment::Ptr& edt);
 

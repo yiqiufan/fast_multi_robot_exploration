@@ -3,7 +3,7 @@
 
 #include <Eigen/Eigen>
 #include <vector>
-#include <bspline/Bspline.h>
+#include <bspline/msg/bspline.hpp>
 
 #include <active_perception/frontier_finder.h>
 
@@ -23,12 +23,12 @@ struct FSMData {
 
   Eigen::Vector3d start_pt_, start_vel_, start_acc_, start_yaw_;  // start state
   vector<Eigen::Vector3d> start_poss;
-  bspline::Bspline newest_traj_;
+  bspline::msg::Bspline newest_traj_;
 
   // Swarm collision avoidance
   bool avoid_collision_, go_back_;
-  ros::Time fsm_init_time_;
-  ros::Time last_check_frontier_time_;
+  fame_runtime::Time fsm_init_time_;
+  fame_runtime::Time last_check_frontier_time_;
 
   Eigen::Vector3d start_pos_;
 };

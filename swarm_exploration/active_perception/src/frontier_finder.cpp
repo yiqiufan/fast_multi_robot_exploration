@@ -21,7 +21,7 @@
 #include <Eigen/Eigenvalues>
 
 namespace fast_planner {
-FrontierFinder::FrontierFinder(const EDTEnvironment::Ptr& edt, ros::NodeHandle& nh) {
+FrontierFinder::FrontierFinder(const EDTEnvironment::Ptr& edt, fame_runtime::NodeContext& nh) {
   this->edt_env_ = edt;
   int voxel_num = edt->sdf_map_->getVoxelNum();
   frontier_flag_ = vector<char>(voxel_num, 0);
@@ -53,7 +53,7 @@ FrontierFinder::~FrontierFinder() {
 }
 
 void FrontierFinder::searchFrontiers() {
-  ros::Time t1 = ros::Time::now();
+  fame_runtime::Time t1 = fame_runtime::now();
   tmp_frontiers_.clear();
 
   // Bounding box of updated region

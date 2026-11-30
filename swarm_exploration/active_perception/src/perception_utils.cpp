@@ -3,7 +3,7 @@
 #include <pcl/filters/voxel_grid.h>
 
 namespace fast_planner {
-PerceptionUtils::PerceptionUtils(ros::NodeHandle& nh) {
+PerceptionUtils::PerceptionUtils(fame_runtime::NodeContext& nh) {
   nh.param("perception_utils/top_angle", top_angle_, -1.0);
   nh.param("perception_utils/left_angle", left_angle_, -1.0);
   nh.param("perception_utils/right_angle", right_angle_, -1.0);

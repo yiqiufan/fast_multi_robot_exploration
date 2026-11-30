@@ -4,7 +4,7 @@
 
 namespace fast_planner {
 
-CollaborationAssigner::CollaborationAssigner(const ros::NodeHandle& nh) {
+CollaborationAssigner::CollaborationAssigner(const fame_runtime::NodeContext& nh) {
   params_.reset(new CollaborationParams);
   nh.param("collab_assigner/dist_range", params_->dist_range, 15.0);
   nh.param("collab_assigner/dist_collision", params_->dist_collision, 5.0);

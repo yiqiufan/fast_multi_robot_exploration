@@ -1,7 +1,7 @@
 #ifndef _FRONTIER_FINDER_H_
 #define _FRONTIER_FINDER_H_
 
-#include <ros/ros.h>
+#include <fame_runtime/node.hpp>
 #include <Eigen/Eigen>
 #include <memory>
 #include <vector>
@@ -57,7 +57,7 @@ struct Frontier {
 
 class FrontierFinder {
 public:
-  FrontierFinder(const shared_ptr<EDTEnvironment>& edt, ros::NodeHandle& nh);
+  FrontierFinder(const shared_ptr<EDTEnvironment>& edt, fame_runtime::NodeContext& nh);
   ~FrontierFinder();
 
   void searchFrontiers();

@@ -15,7 +15,7 @@
 
 #include <plan_manage/plan_container.hpp>
 
-#include <ros/ros.h>
+#include <fame_runtime/node.hpp>
 
 namespace fast_planner {
 // Fast Planner Manager
@@ -40,7 +40,7 @@ public:
   void planYawExplore(const Eigen::Vector3d& start_yaw, const double& end_yaw, bool lookfwd,
       const double& relax_time);
 
-  void initPlanModules(ros::NodeHandle& nh);
+  void initPlanModules(fame_runtime::NodeContext& nh);
   void setGlobalWaypoints(vector<Eigen::Vector3d>& waypoints);
 
   bool checkTrajCollision(double& distance);

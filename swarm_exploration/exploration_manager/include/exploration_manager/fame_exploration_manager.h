@@ -1,8 +1,11 @@
+#include <fame_interfaces/srv/solve_mtsp.hpp>
 #ifndef _FAME_EXPLORATION_FSM_H_
 #define _FAME_EXPLORATION_FSM_H_
 
-#include <ros/ros.h>
+#include <fame_runtime/node.hpp>
 #include <Eigen/Eigen>
+#include <fstream>
+#include <plan_env/raycast.h>
 #include <memory>
 #include <vector>
 
@@ -68,7 +71,7 @@ public:
   FameExplorationManager();
   ~FameExplorationManager();
 
-  void initialize(ros::NodeHandle& nh);
+  void initialize(fame_runtime::NodeContext& nh);
 
   int planExploreMotion(
       const Vector3d& pos, const Vector3d& vel, const Vector3d& acc, const Vector3d& yaw);
@@ -111,12 +114,20 @@ public:
   shared_ptr<CollectorParams> collector_params_;
   shared_ptr<PotentialFieldParams> pf_params_;
 
+  int64_t decision_stamp_=0;
+  mutable int selected_label_ = LABEL::UNLABELED;
+  mutable std::string selected_branch_ = "unselected";
+  std::shared_ptr<class Astar> audit_astar_;
+  std::shared_ptr<::RayCaster> audit_caster_;
+  std::ofstream decision_log_;
+  void recordDecision(const Vector3d& pos, const Vector3d& vel, const Vector3d& yaw,
+                      bool success, const Vector3d& goal, double goal_yaw);
   // Current role
   ROLE role_;
 
 private:
   shared_ptr<EDTEnvironment> edt_environment_;
-  ros::ServiceClient tsp_client_, acvrp_client_;
+  fame_runtime::ServiceClient<fame_interfaces::srv::SolveMTSP> tsp_client_, acvrp_client_;
 
   // Find optimal tour for coarse viewpoints of all frontiers
   void findGlobalTour(const Vector3d& cur_pos, const Vector3d& cur_vel, const Vector3d cur_yaw,

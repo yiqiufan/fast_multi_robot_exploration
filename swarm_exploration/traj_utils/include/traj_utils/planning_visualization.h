@@ -8,10 +8,11 @@
 #include <path_searching/topo_prm.h>
 #include <plan_env/obj_predictor.h>
 #include <poly_traj/polynomial_traj.h>
-#include <ros/ros.h>
-#include <tf/tf.h>
+#include <fame_runtime/node.hpp>
+#include <tf2/LinearMath/Quaternion.h>
+#include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
 #include <vector>
-#include <visualization_msgs/Marker.h>
+#include <visualization_msgs/msg/marker.hpp>
 #include <active_perception/traj_visibility.h>
 
 using std::vector;
@@ -36,20 +37,20 @@ private:
 
   /* data */
   /* visib_pub is seperated from previous ones for different info */
-  ros::NodeHandle node;
-  ros::Publisher traj_pub_;               // 0
-  ros::Publisher topo_pub_;               // 1
-  ros::Publisher predict_pub_;            // 2
-  ros::Publisher visib_pub_;              // 3, visibility constraints
-  ros::Publisher frontier_pub_;           // 4, frontier searching
-  ros::Publisher yaw_pub_;                // 5, yaw trajectory
-  ros::Publisher viewpoint_pub_;          // 6, viewpoint planning
-  ros::Publisher labeled_frontier_pub_;   // 7, labelled frontiers
-  ros::Publisher role_pub_;               // 8, current role
-  ros::Publisher goal_pub_;               // 9, current goal
-  ros::Publisher infront_frontiers_pub_;  // 10, frontiers in front
-  ros::Publisher trails_tour_pub_;        // 11, tour of trails
-  vector<ros::Publisher> pubs_;           //
+  fame_runtime::NodeContext node;
+  fame_runtime::Publisher traj_pub_;               // 0
+  fame_runtime::Publisher topo_pub_;               // 1
+  fame_runtime::Publisher predict_pub_;            // 2
+  fame_runtime::Publisher visib_pub_;              // 3, visibility constraints
+  fame_runtime::Publisher frontier_pub_;           // 4, frontier searching
+  fame_runtime::Publisher yaw_pub_;                // 5, yaw trajectory
+  fame_runtime::Publisher viewpoint_pub_;          // 6, viewpoint planning
+  fame_runtime::Publisher labeled_frontier_pub_;   // 7, labelled frontiers
+  fame_runtime::Publisher role_pub_;               // 8, current role
+  fame_runtime::Publisher goal_pub_;               // 9, current goal
+  fame_runtime::Publisher infront_frontiers_pub_;  // 10, frontiers in front
+  fame_runtime::Publisher trails_tour_pub_;        // 11, tour of trails
+  vector<fame_runtime::Publisher> pubs_;           //
 
   int last_topo_path1_num_;
   int last_topo_path2_num_;
@@ -62,13 +63,13 @@ public:
   }
   ~PlanningVisualization() {
   }
-  PlanningVisualization(ros::NodeHandle& nh);
+  PlanningVisualization(fame_runtime::NodeContext& nh);
 
   // new interface
-  void fillBasicInfo(visualization_msgs::Marker& mk, const Eigen::Vector3d& scale,
+  void fillBasicInfo(visualization_msgs::msg::Marker& mk, const Eigen::Vector3d& scale,
       const Eigen::Vector4d& color, const string& ns, const int& id, const int& shape);
-  void fillGeometryInfo(visualization_msgs::Marker& mk, const vector<Eigen::Vector3d>& list);
-  void fillGeometryInfo(visualization_msgs::Marker& mk, const vector<Eigen::Vector3d>& list1,
+  void fillGeometryInfo(visualization_msgs::msg::Marker& mk, const vector<Eigen::Vector3d>& list);
+  void fillGeometryInfo(visualization_msgs::msg::Marker& mk, const vector<Eigen::Vector3d>& list1,
       const vector<Eigen::Vector3d>& list2);
 
   void drawSpheres(const vector<Eigen::Vector3d>& list, const double& scale,

@@ -1,7 +1,7 @@
 #ifndef _PERCEPTION_UTILS_H_
 #define _PERCEPTION_UTILS_H_
 
-#include <ros/ros.h>
+#include <fame_runtime/node.hpp>
 
 #include <Eigen/Eigen>
 
@@ -17,7 +17,7 @@ using std::vector;
 namespace fast_planner {
 class PerceptionUtils {
 public:
-  PerceptionUtils(ros::NodeHandle& nh);
+  PerceptionUtils(fame_runtime::NodeContext& nh);
   ~PerceptionUtils() {
   }
   // Set position and yaw

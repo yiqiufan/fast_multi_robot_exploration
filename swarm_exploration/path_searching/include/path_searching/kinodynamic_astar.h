@@ -4,8 +4,8 @@
 #include <Eigen/Eigen>
 #include <iostream>
 #include <map>
-#include <ros/console.h>
-#include <ros/ros.h>
+#include <fame_runtime/node.hpp>
+#include <fame_runtime/node.hpp>
 #include <utility>
 #include <string>
 #include <unordered_map>
@@ -141,7 +141,7 @@ public:
   enum { REACH_HORIZON = 1, REACH_END = 2, NO_PATH = 3, NEAR_END = 4 };
 
   /* main API */
-  void setParam(ros::NodeHandle& nh);
+  void setParam(fame_runtime::NodeContext& nh);
   void init();
   void reset();
   int search(Eigen::Vector3d start_pt, Eigen::Vector3d start_vel, Eigen::Vector3d start_acc,

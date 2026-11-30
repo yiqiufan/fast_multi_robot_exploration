@@ -8,7 +8,7 @@
 namespace fast_planner {
 
 UniformGrid::UniformGrid(
-    const shared_ptr<EDTEnvironment>& edt, ros::NodeHandle& nh, const int& level) {
+    const shared_ptr<EDTEnvironment>& edt, fame_runtime::NodeContext& nh, const int& level) {
 
   this->edt_ = edt;
 
